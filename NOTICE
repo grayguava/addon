@@ -1,0 +1,15 @@
+lossless-addon
+Copyright (C) 2026 lossless-addon contributors
+
+Licensed under the GNU General Public License v3.0 only; see LICENSE.
+
+Adapter shapes (Internet Archive / Musopen / Monochrome search and resolve,
+header probing, memoization cache, pause behaviour) adapted from
+justshivv/Opentune, services/lossless-addon (GPL-3.0):
+https://github.com/justshivv/Opentune
+
+No device-attestation code was copied. Token auth, routing, MP4/Ogg/WAV/AIFF/
+Matroska header classification, and the per-IP rate-limit wrapper are new here.
+
+This service is not affiliated with or endorsed by Internet Archive, Musopen,
+or Monochrome. Upstream availability and terms can change.

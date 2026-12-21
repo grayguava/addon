@@ -1,0 +1,342 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createWorker, classifyHeader, flacInfo } from './lib.mjs';
+
+const enc = new TextEncoder();
+function flacBytes({ sampleRate = 44100, channels = 2, bitDepth = 16, seconds = 200, id3 = false } = {}) {
+  const totalSamples = sampleRate * seconds;
+  const block = new Uint8Array(34);
+  block[8] = 0x10; block[9] = 0x10; // min/max blocksize 4096
+  block[10] = sampleRate >> 12; block[11] = (sampleRate >> 4) & 0xff;
+  block[12] = ((sampleRate & 0xf) << 4) | ((channels - 1) << 1) | ((bitDepth - 1) >> 4);
+  block[13] = (((bitDepth - 1) & 0xf) << 4) | Math.floor(totalSamples / 2 ** 32);
+  block[14] = Math.floor(totalSamples / 2 ** 24) & 0xff;
+  block[15] = Math.floor(totalSamples / 2 ** 16) & 0xff;
+  block[16] = Math.floor(totalSamples / 2 ** 8) & 0xff;
+  block[17] = totalSamples & 0xff;
+  const body = new Uint8Array(42); body.set(enc.encode('fLaC'), 0); body[7] = 34; body.set(block, 8);
+  if (!id3) return body;
+  const tag = new Uint8Array(10); tag.set(enc.encode('ID3'), 0); tag[3] = 4; // v2.4, size 20
+  tag[6] = 0; tag[7] = 0; tag[8] = 0; tag[9] = 20;
+  const out = new Uint8Array(30 + body.length); out.set(tag, 0); out.set(body, 30); return out;
+}
+function mp4Bytes(marker) {
+  const b = new Uint8Array(64);
+  b.set([0, 0, 0, 24], 0); b.set(enc.encode('ftyp'), 4); b.set(enc.encode('isom'), 8);
+  if (marker) b.set(enc.encode(marker), 32);
+  return b;
+}
+function oggFlacBytes() {
+  const b = new Uint8Array(64); b.set(enc.encode('OggS'), 0); b.set(enc.encode('fLaC'), 40); return b;
+}
+const opaqueId = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+
+// fetcher keyed by upstream URL; `media` bytes/status configurable per test
+function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength = '200' } = {}) {
+  const calls = [];
+  const fetcher = async url => {
+    calls.push(String(url));
+    const u = String(url);
+    if (u.includes('advancedsearch.php'))
+      return Response.json({ response: { docs: [{ identifier: 'item1' }] } });
+    if (u.includes('musopen-dvd'))
+      return Response.json({ metadata: { title: 'Musopen DVD', creator: 'Musopen' },
+        files: [{ name: 'Chopin Nocturne.flac', format: 'Flac', length: '200' }] });
+    if (u.includes('/metadata/'))
+      return Response.json({ metadata: { title: 'Album One', creator: 'The Artist' },
+        files: [{ name: '01 Song.flac', format: 'Flac', title: 'Song One', length: catalogueLength }] });
+    if (u.includes('tracks.monochrome.st/search'))
+      return Response.json({ tracks: [{ trackId: 'mono1', title: 'Mono Song', artistNames: ['Mono Artist'],
+        albumTitle: 'Mono Album', duration: 200000, playable: true }] });
+    if (u.includes('tracks.monochrome.st/track/') || u.includes('archive.org/download/')) {
+      if (mediaStatus === 429) return new Response('slow down', { status: 429, headers: { 'Retry-After': '30' } });
+      return new Response(media, { status: mediaStatus });
+    }
+    return new Response('nope', { status: 404 });
+  };
+  fetcher.calls = calls;
+  return fetcher;
+}
+const env = { TOKENS_JSON: JSON.stringify({ 'tok-valid-123': 'alice' }) };
+const call = (fetchFn, path, e = env) => fetchFn(new Request(`https://w.test${path}`), e);
+const streamFrom = async (fetchFn, source) => {
+  const res = await call(fetchFn, `/k/tok-valid-123/${source}/search?q=song`);
+  const { tracks } = await res.clone().json();
+  assert.equal(tracks.length, 1, JSON.stringify(tracks));
+  return tracks[0].id;
+};
+
+test('auth: missing/unknown token -> 401 on every source route, token not echoed', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  for (const source of ['archive', 'musopen', 'monochrome']) {
+    for (const suffix of ['manifest.json', 'search?q=x', 'stream/abc']) {
+      const missing = await call(fetchFn, `/k/${source}/${suffix}`);
+      assert.equal(missing.status, 401);
+      const wrong = await call(fetchFn, `/k/tok-wrong-999/${source}/${suffix}`);
+      assert.equal(wrong.status, 401);
+      assert.ok(!(await wrong.text()).includes('tok-wrong-999'));
+    }
+  }
+  // valid token passes; root stays public
+  assert.equal((await call(fetchFn, '/k/tok-valid-123/archive/manifest.json')).status, 200);
+  assert.equal((await fetchFn(new Request('https://w.test/'), env)).status, 200);
+  // no TOKENS_JSON configured: fail closed
+  assert.equal((await call(fetchFn, '/k/tok-valid-123/archive/manifest.json', {})).status, 401);
+});
+
+test('manifest shape', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const body = await (await call(fetchFn, '/k/tok-valid-123/archive/manifest.json')).json();
+  assert.equal(body.allowDownloads, true);
+  assert.equal(body.checkValidLossless, false);
+  assert.deepEqual(body.resources, ['search', 'stream']);
+  assert.equal(body.settings[0].options[0].value, 'best');
+});
+
+test('search validation: quality, empty q, overlong q', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  assert.equal((await call(fetchFn, '/k/tok-valid-123/archive/search?q=x&quality=320')).status, 400);
+  assert.deepEqual(await (await call(fetchFn, '/k/tok-valid-123/archive/search?q=')).json(), { tracks: [] });
+  assert.equal((await call(fetchFn, `/k/tok-valid-123/archive/search?q=${'a'.repeat(201)}`)).status, 400);
+});
+
+test('archive search + stream round-trip, measured metadata', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const id = await streamFrom(fetchFn, 'archive');
+  const res = await call(fetchFn, `/k/tok-valid-123/archive/stream/${id}?quality=best`);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.url, 'https://archive.org/download/item1/01%20Song.flac');
+  assert.equal(body.codec, 'flac');
+  assert.equal(body.sampleRate, 44100); assert.equal(body.bitDepth, 16); assert.equal(body.channels, 2);
+  assert.equal(body.durationMs, 200000); assert.equal(body.encrypted, false);
+});
+
+test('monochrome search + stream round-trip', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const search = await (await call(fetchFn, '/k/tok-valid-123/monochrome/search?q=x')).json();
+  assert.equal(search.tracks[0].duration, 200);
+  const body = await (await call(fetchFn, `/k/tok-valid-123/monochrome/stream/${search.tracks[0].id}`)).json();
+  assert.equal(body.url, 'https://tracks.monochrome.st/track/mono1');
+  assert.equal(body.codec, 'flac');
+});
+
+test('musopen search scopes to the collection item', async () => {
+  const fetcher = mockFetcher();
+  const fetchFn = createWorker({ fetcher });
+  const body = await (await call(fetchFn, '/k/tok-valid-123/musopen/search?q=chopin')).json();
+  assert.equal(body.tracks.length, 1);
+  assert.equal(body.tracks[0].artist, 'Musopen'); // collection credit preserved
+});
+
+test('header classification', async () => {
+  assert.equal(flacInfo(flacBytes()).sampleRate, 44100);
+  assert.equal(flacInfo(flacBytes({ id3: true })).bitDepth, 16);
+  assert.throws(() => flacInfo(flacBytes({ bitDepth: 8 })));
+  assert.throws(() => flacInfo(flacBytes({ sampleRate: 8000 })));
+  assert.equal(classifyHeader(flacBytes()).kind, 'flac');
+  assert.equal(classifyHeader(flacBytes({ id3: true })).kind, 'flac');
+  assert.throws(() => classifyHeader(flacBytes({ bitDepth: 8 })), /below lossless/);
+  assert.throws(() => classifyHeader(new Uint8Array([0xff, 0xfb, 0x90, 0]))); // MP3 frame
+  assert.throws(() => classifyHeader(enc.encode('<!DOCTYPE html><html>nope'))); // HTML error page
+  assert.throws(() => classifyHeader(enc.encode('{"error":"nope"}'))); // JSON error page
+  assert.equal(classifyHeader(mp4Bytes('dfLa')).codec, 'flac');
+  assert.equal(classifyHeader(mp4Bytes('alac')).codec, 'alac');
+  assert.throws(() => classifyHeader(mp4Bytes('mp4a')));
+  assert.equal(classifyHeader(mp4Bytes(null)).kind, 'unchecked'); // sample desc not probed
+  const ogg = classifyHeader(oggFlacBytes());
+  assert.equal(ogg.kind, 'unchecked'); assert.equal(ogg.codec, 'flac');
+  const wav = new Uint8Array(44); wav.set(enc.encode('RIFF'), 0); wav.set(enc.encode('WAVE'), 8);
+  assert.equal(classifyHeader(wav).codec, 'wav');
+});
+
+test('stream rejects lossy/error media with 502, accepts unchecked', async () => {
+  for (const media of [flacBytes({ bitDepth: 8 }), enc.encode('<html>err'), mp4Bytes('mp4a')]) {
+    const fetchFn = createWorker({ fetcher: mockFetcher({ media }) });
+    const id = await streamFrom(fetchFn, 'archive');
+    assert.equal((await call(fetchFn, `/k/tok-valid-123/archive/stream/${id}`)).status, 502);
+  }
+  const fetchFn = createWorker({ fetcher: mockFetcher({ media: oggFlacBytes() }) });
+  const id = await streamFrom(fetchFn, 'archive');
+  const body = await (await call(fetchFn, `/k/tok-valid-123/archive/stream/${id}`)).json();
+  assert.equal(body.verified, false);
+  assert.equal(body.sampleRate, undefined); // no measured metadata claimed
+  assert.equal(body.durationMs, 200000); // catalogue duration still derivable
+});
+
+test('duration mismatch vs catalogue -> 502', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher({ catalogueLength: '90' }) });
+  const id = await streamFrom(fetchFn, 'archive');
+  assert.equal((await call(fetchFn, `/k/tok-valid-123/archive/stream/${id}`)).status, 502);
+});
+
+test('opaque ids: tamper and SSRF rejected', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const bad = [
+    'not-base64!!',
+    opaqueId(['monochrome', 'x']), // wrong source prefix
+    opaqueId(['archive', 'https://evil.example/x', 'f.flac']),
+    opaqueId(['archive', 'item1', '../../etc/passwd']),
+    opaqueId(['archive', 'item1', 'https://evil.example/x.flac']),
+    opaqueId(['archive', '..', 'f.flac']),
+    opaqueId({ url: 'https://evil.example/x.flac' }),
+  ];
+  for (const id of bad)
+    assert.equal((await call(fetchFn, `/k/tok-valid-123/archive/stream/${id}`)).status, 400, id);
+  // well-formed but file not in catalogue -> 404 so clients fall through
+  const ghost = opaqueId(['archive', 'item1', 'ghost.flac']);
+  assert.equal((await call(fetchFn, `/k/tok-valid-123/archive/stream/${ghost}`)).status, 404);
+});
+
+test('upstream 429 propagates with Retry-After', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher({ mediaStatus: 429 }) });
+  const id = await (await (await call(fetchFn, '/k/tok-valid-123/monochrome/search?q=x')).json()).tracks[0].id;
+  const res = await call(fetchFn, `/k/tok-valid-123/monochrome/stream/${id}`);
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get('Retry-After'), '30');
+});
+
+test('rate limiter binding -> 429; absent binding is a no-op', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const limited = { ...env, REQUEST_LIMITER: { limit: async () => ({ success: false }) } };
+  const res = await call(fetchFn, '/k/tok-valid-123/archive/manifest.json', limited);
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get('Retry-After'), '60');
+});
+
+test('PAUSED=true: search/stream 503, manifest still responds', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const paused = { ...env, PAUSED: 'true' };
+  const search = await call(fetchFn, '/k/tok-valid-123/archive/search?q=x', paused);
+  assert.equal(search.status, 503);
+  assert.equal(search.headers.get('Retry-After'), '21600');
+  assert.equal((await call(fetchFn, '/k/tok-valid-123/archive/manifest.json', paused)).status, 200);
+});
+
+class MockKV {
+  constructor() { this.map = new Map(); }
+  async get(k) { return this.map.get(k) ?? null; }
+  async put(k, v) { this.map.set(k, v); }
+  async delete(k) { this.map.delete(k); }
+  async list() { return { keys: [...this.map.keys()].map(name => ({ name })), list_complete: true }; }
+}
+const adminEnv = kv => ({ ...env, ADMIN_PASSWORD: 'correct horse', ...(kv ? { TOKENS_KV: kv } : {}) });
+async function login(fetchFn, e, password = 'correct horse') {
+  const res = await fetchFn(new Request('https://w.test/admin/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) }), e);
+  return res;
+}
+test('admin: /me reports configuration, API requires session, bad password 401', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const kv = new MockKV();
+  const me = async e => (await fetchFn(new Request('https://w.test/admin/api/me'), e)).json();
+  assert.deepEqual(await me({}), { configured: false, authed: false });
+  assert.deepEqual(await me(adminEnv(kv)), { configured: true, authed: false });
+  assert.equal((await fetchFn(new Request('https://w.test/admin/api/tokens'), adminEnv(kv))).status, 401);
+  assert.equal((await login(fetchFn, adminEnv(kv), 'wrong')).status, 401);
+  assert.equal((await login(fetchFn, {})).status, 503); // ADMIN_PASSWORD unset: fail closed
+});
+
+test('admin CORS: allowlisted origin gets credentials, others do not; preflight', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const e = { ...adminEnv(new MockKV()), ADMIN_ORIGINS: 'https://static.example' };
+  const loginReq = origin => fetchFn(new Request('https://w.test/admin/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify({ password: 'correct horse' }) }), e);
+  const ok = await loginReq('https://static.example');
+  assert.equal(ok.headers.get('Access-Control-Allow-Origin'), 'https://static.example');
+  assert.equal(ok.headers.get('Access-Control-Allow-Credentials'), 'true');
+  assert.match(ok.headers.get('Set-Cookie'), /SameSite=None/);
+  const evil = await loginReq('https://evil.example');
+  assert.notEqual(evil.headers.get('Access-Control-Allow-Origin'), 'https://evil.example');
+  assert.notEqual(evil.headers.get('Access-Control-Allow-Credentials'), 'true');
+  const pre = await fetchFn(new Request('https://w.test/admin/api/tokens', {
+    method: 'OPTIONS', headers: { Origin: 'https://static.example', 'Access-Control-Request-Method': 'DELETE' } }), e);
+  assert.equal(pre.status, 204);
+  assert.match(pre.headers.get('Access-Control-Allow-Methods'), /DELETE/);
+});
+
+test('web/ is pure static: parses, references assets, contains no secrets', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  assert.match(html, /app\.css/); assert.match(html, /config\.js/); assert.match(html, /app\.js/);
+  for (const f of ['app.js', 'config.js', 'app.css']) {
+    const src = await readFile(new URL(`../web/${f}`, import.meta.url), 'utf8');
+    assert.ok(!/ADMIN_PASSWORD|TOKENS_JSON|SESSION_SECRET/.test(src), f);
+  }
+  const js = await readFile(new URL('../web/app.js', import.meta.url), 'utf8');
+  assert.doesNotThrow(() => new Function(js)); // parse-only; needs DOM to run
+});
+
+test('admin: login -> mint -> minted token authenticates -> list masked -> revoke', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const kv = new MockKV();
+  const e = adminEnv(kv);
+  const res = await login(fetchFn, e);
+  assert.equal(res.status, 200);
+  const cookie = res.headers.get('Set-Cookie').split(';')[0];
+  assert.match(res.headers.get('Set-Cookie'), /HttpOnly/);
+  const authed = (path, init = {}) => fetchFn(new Request(`https://w.test${path}`, { ...init, headers: { Cookie: cookie } }), e);
+  assert.deepEqual(await (await authed('/admin/api/me')).json(), { configured: true, authed: true });
+
+  const mint = await authed('/admin/api/tokens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'bob' }) });
+  assert.equal(mint.status, 200);
+  const { token } = await mint.json();
+  assert.equal((await call(fetchFn, `/k/${token}/archive/manifest.json`, e)).status, 200);
+
+  const listText = await (await authed('/admin/api/tokens')).text();
+  assert.ok(!listText.includes(token), 'list must not leak full tokens');
+  const rows = JSON.parse(listText);
+  assert.equal(rows.find(r => r.source === 'kv').label, 'bob');
+  assert.ok(rows.find(r => r.source === 'secret')); // TOKENS_JSON token listed, masked
+
+  const kvRow = rows.find(r => r.source === 'kv');
+  const revoke = await authed('/admin/api/tokens', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: kvRow.id }) });
+  assert.equal(revoke.status, 200);
+  assert.equal((await call(fetchFn, `/k/${token}/archive/manifest.json`, e)).status, 401);
+  // secret-managed tokens cannot be revoked this way
+  const { createHash } = await import('node:crypto');
+  const secretId = createHash('sha256').update('tok-valid-123').digest('hex');
+  const bad = await authed('/admin/api/tokens', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: secretId }) });
+  assert.equal(bad.status, 403);
+});
+
+test('admin Bearer session: login returns session token, header authenticates without cookie', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const e = adminEnv(new MockKV());
+  const { session } = await (await login(fetchFn, e)).json();
+  assert.ok(session.includes('.'));
+  const authed = await fetchFn(new Request('https://w.test/admin/api/tokens', { headers: { Authorization: `Bearer ${session}` } }), e);
+  assert.equal(authed.status, 200);
+  const bad = await fetchFn(new Request('https://w.test/admin/api/tokens', { headers: { Authorization: 'Bearer 9999999999.deadbeef' } }), e);
+  assert.equal(bad.status, 401);
+});
+
+test('admin: mint without KV -> 503; tampered session cookie -> 401', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const e = adminEnv(null);
+  const cookie = (await login(fetchFn, e)).headers.get('Set-Cookie').split(';')[0];
+  const mint = await fetchFn(new Request('https://w.test/admin/api/tokens', {
+    method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: '{"label":"x"}' }), e);
+  assert.equal(mint.status, 503);
+  const tamperedValue = cookie.split('.');
+  tamperedValue[1] = (tamperedValue[1][0] === '0' ? '1' : '0') + tamperedValue[1].slice(1);
+  const tampered = await fetchFn(new Request('https://w.test/admin/api/tokens', {
+    headers: { Cookie: tamperedValue.join('.') } }), e);
+  assert.equal(tampered.status, 401);
+});
+
+test('KV fallback rate limit: 11th login attempt in a minute -> 429 (no bindings)', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const e = adminEnv(new MockKV());
+  for (let i = 0; i < 10; i++) assert.equal((await login(fetchFn, e, 'wrong')).status, 401);
+  assert.equal((await login(fetchFn, e, 'wrong')).status, 429);
+});
+
+test('responses carry JSON content type and no-store', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const res = await call(fetchFn, '/k/tok-valid-123/archive/manifest.json');
+  assert.match(res.headers.get('Content-Type'), /application\/json/);
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*');
+});

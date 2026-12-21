@@ -1,0 +1,18 @@
+# Copy to wrangler.toml (gitignored) before `wrangler pages dev`/deploy:
+#   copy wrangler.toml.example wrangler.toml
+# Real secrets never go in this file: scripts/deploy.mjs sets them via
+# `wrangler pages secret bulk`; locally use .dev.vars (gitignored).
+name = "legato-addon"
+pages_build_output_dir = "./web"
+compatibility_date = "2025-06-01"
+
+[vars]
+# "true" -> search/stream answer 503 with Retry-After (manifests still respond)
+PAUSED = "false"
+
+# Invite tokens minted from the admin UI. The namespace id is NOT a secret;
+# replace this placeholder after `wrangler kv namespace create TOKENS_KV`.
+# Local `wrangler pages dev` simulates KV with this id - no account needed.
+[[kv_namespaces]]
+binding = "TOKENS_KV"
+id = "0123456789abcdef0123456789abcdef"

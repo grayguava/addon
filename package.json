@@ -1,0 +1,16 @@
+{
+  "name": "lossless-addon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "dev": "wrangler pages dev web",
+    "test": "node --test",
+    "deploy": "wrangler pages deploy web --branch main --commit-dirty=true",
+    "probe": "node scripts/probe.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

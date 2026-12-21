@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local `wrangler dev`. Dummy values only — never commit real tokens.
+TOKENS_JSON={"dummy-token-for-local-dev":"local-dev"}
+ADMIN_PASSWORD=dummy-local-password
+PAUSED=false

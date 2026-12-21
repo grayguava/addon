@@ -1,0 +1,14 @@
+node_modules/
+.wrangler/
+# Local/prod secret files — never commit. Real secrets go through
+# `wrangler secret put`; .dev.vars holds local-only dummy values.
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+# Prod/local wrangler config (committed template: worker/wrangler.toml.example)
+wrangler.toml
+wrangler.*.toml
+!wrangler.toml.example
+# Local design direction notes
+DESIGN.md
