@@ -174,7 +174,7 @@ function fmtDate(iso) {
 function renderTokens() {
   const rows = visibleRows();
   $('searchEmpty').hidden = !(tokenRows.length && !rows.length);
-  if (!tokenRows.length) { $('list').innerHTML = '<p class="empty">No tokens yet — generate your first invite above.</p>'; return; }
+  if (!tokenRows.length) { $('list').innerHTML = '<p class="empty">No tokens yet — generate a token first.</p>'; return; }
   if (!rows.length) { $('list').innerHTML = ''; return; }
   let h = '<table><thead><tr><th>Label</th><th>Created</th><th>Token</th><th>Source</th><th>Status</th><th></th></tr></thead><tbody>';
   for (const t of rows) {
