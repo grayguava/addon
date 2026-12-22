@@ -1,7 +1,9 @@
 # Lossless add-on
 
 Invite-only Cloudflare Pages project serving verified lossless audio
-(FLAC) to Legato via the BitChord add-on protocol (sourcegato addons).
+(FLAC) over the BitChord add-on protocol, for any compatible client.
+Legato, through its sourcegato addons module, is one such client; the
+routes and fields here are the generic protocol, not a Legato fork.
 Audio is never proxied or transcoded: the server resolves a recording,
 probes the first 64 KiB to verify it really is lossless, and returns the
 upstream media URL plus measured metadata. Playback goes provider to

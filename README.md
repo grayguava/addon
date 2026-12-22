@@ -1,7 +1,8 @@
 # Lossless add-on
 
 Invite-only Cloudflare Pages project serving verified lossless audio
-(FLAC) to Legato via the BitChord add-on protocol. One link per person:
+(FLAC) over the BitChord add-on protocol, for any compatible client.
+One link per person:
 connect it within 15 minutes and it stays valid until revoked. Audio is
 never proxied or transcoded; the server probes the first 64 KiB of each
 file and returns the upstream URL with measured metadata.

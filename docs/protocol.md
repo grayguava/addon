@@ -1,9 +1,11 @@
 # BitChord protocol compliance
 
 Authority: https://bitchord.kushagrasingh.in/docs (fetched and checked
-2026-12-22), plus the Legato/sourcegato wire shapes in `prompt.md`.
-This server is built for Legato via sourcegato `:addons`; field names
-below satisfy both that shape and the upstream BitChord guide.
+2026-12-22). This server implements that protocol generically for any
+compatible client. Legato, through its sourcegato addons module, is a
+known client; where its wire shape adds fields beyond the upstream
+guide (channels, durationMs), they are additive extensions, and
+unknown fields are ignored by BitChord parsers.
 
 Schema version: **v1** (`/api/v1/...`, manifest `version: "1.0.0"`).
 There are no legacy aliases. Breaking changes would ship as `/api/v2`.
@@ -56,8 +58,9 @@ combined route resolves any source transparently.
 - Success (header-verified FLAC): `url` (absolute upstream file),
   `codec: "flac"`, `container: "flac"`, `format: "flac"`,
   `manifest: "none"`, `encrypted: false`, `quality` label such as
-  `"Lossless · 16-bit / 44.1 kHz"`, plus measured `sampleRate`,
-  `bitDepth`, `channels`, and `durationMs` (Legato/sourcegato shape).
+  `"Lossless · 16-bit / 44.1 kHz"`, plus measured `sampleRate` and
+  `bitDepth`. `channels` and `durationMs` are additive extensions that
+  some clients read and others ignore.
 - Success (unchecked containers: MP4 without a probed sample
   description, Ogg FLAC, WAV, AIFF, Matroska): `url`, `codec`,
   `container`, `format`, `manifest: "none"`, `encrypted: false`, and
