@@ -550,7 +550,20 @@ export function withAdmin(handler) {
       if (!/^[0-9a-f]{64}$/.test(id)) return aj(req, env, { error: 'Invalid request' }, 400);
       for (const secret of Object.keys(secretTokens(env)))
         if (ctEqual(await sha256Hex(secret), id)) return aj(req, env, { error: 'Secret-managed token; revoke it via TOKENS_JSON' }, 403);
-      const token = await env.TOKENS_KV.get(`id:${id}`);
+      let token = await env.TOKENS_KV.get(`id:${id}`);
+      if (!token && env.TOKENS_KV.list) {
+        // Index miss (KV eventual consistency, or a lost index write):
+        // find the token by scanning keys for a hash match.
+        let cursor;
+        do {
+          const page = await env.TOKENS_KV.list(cursor ? { cursor } : {});
+          for (const { name } of page.keys) {
+            if (name.startsWith('id:') || name.startsWith('rl:')) continue;
+            if (ctEqual(await sha256Hex(name), id)) { token = name; break; }
+          }
+          cursor = page.list_complete ? null : page.cursor;
+        } while (!token && cursor);
+      }
       if (!token) return aj(req, env, { error: 'Not found' }, 404);
       await env.TOKENS_KV.delete(token);
       await env.TOKENS_KV.delete(`id:${id}`);

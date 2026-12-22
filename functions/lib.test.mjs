@@ -360,6 +360,23 @@ test('expiring link: pending token activates on first use; expired pending rejec
   assert.equal((await call(fetchFn, `/api/v1/token/${first.token}/archive/manifest.json`, e)).status, 200);
 });
 
+test('revoke falls back to hash scan when the id index key is missing', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const kv = new MockKV();
+  const e = adminEnv(kv);
+  const cookie = (await login(fetchFn, e)).headers.get('Set-Cookie').split(';')[0];
+  const mintRes = await fetchFn(new Request('https://w.test/api/v1/admin/api/tokens', {
+    method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'orphan' }) }), e);
+  const { token } = await mintRes.json();
+  const { createHash } = await import('node:crypto');
+  const id = createHash('sha256').update(token).digest('hex');
+  kv.map.delete(`id:${id}`); // simulate a lost index write
+  const del = await fetchFn(new Request('https://w.test/api/v1/admin/api/tokens', {
+    method: 'DELETE', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }), e);
+  assert.equal(del.status, 200);
+  assert.equal((await call(fetchFn, `/api/v1/token/${token}/archive/manifest.json`, e)).status, 401);
+});
+
 test('admin: mint without KV -> 503; tampered session cookie -> 401', async () => {
   const fetchFn = createWorker({ fetcher: mockFetcher() });
   const e = adminEnv(null);
