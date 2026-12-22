@@ -48,7 +48,8 @@ https://<pages-origin>/api/v1/token/<token>/manifest.json
 
 Tokens minted in the admin UI expire 15 minutes after minting unless
 connected (first authenticated request) before then. Connecting activates
-the token permanently; revoke in the UI to cut it off.
+the token permanently; revoke in the UI to cut it off. Tokens that expire
+unconnected are deleted 10 minutes after they expire.
 
 Tokens live in KV (TOKENS_KV). The admin UI mints and revokes them;
 every token in Manage is deletable there. Unknown or missing token →

@@ -352,6 +352,14 @@ function ctEqual(a, b) {
   return diff === 0;
 }
 
+const EXPIRY_GRACE_MS = 10 * 60 * 1000;
+function expiredBeyondGrace(rec, now = Date.now()) {
+  return Boolean(rec && rec.expiresAt && !rec.activatedAt && Date.parse(rec.expiresAt) + EXPIRY_GRACE_MS < now);
+}
+async function deleteTokenEverywhere(env, token) {
+  try { await env.TOKENS_KV.delete(token); } catch { /* swept on the next encounter */ }
+  try { await env.TOKENS_KV.delete(`id:${await sha256Hex(token)}`); } catch { /* swept on the next encounter */ }
+}
 /** Token gate (insert device attestation here later, without touching adapters). Fails closed. */
 export function withTokenAuth(handler) {
   return async (req, env = {}) => {
@@ -370,7 +378,8 @@ export function withTokenAuth(handler) {
           // Fresh links expire after 15 minutes unless connected first.
           // The first authenticated request activates the token for good.
           if (rec && rec.expiresAt && !rec.activatedAt) {
-            if (Date.parse(rec.expiresAt) < Date.now()) valid = false;
+            if (expiredBeyondGrace(rec)) { await deleteTokenEverywhere(env, route.token); valid = false; }
+            else if (Date.parse(rec.expiresAt) < Date.now()) valid = false;
             else {
               rec.activatedAt = new Date().toISOString();
               try { await env.TOKENS_KV.put(route.token, JSON.stringify(rec)); } catch { /* activation retries on the next request */ }
@@ -511,12 +520,14 @@ export function withAdmin(handler) {
           const page = await env.TOKENS_KV.list(cursor ? { cursor } : {});
           for (const { name } of page.keys) {
             if (name.startsWith('id:') || name.startsWith('rl:')) continue;
-            let label = '', createdAt = null, expiresAt = null, activatedAt = null;
+            let label = '', createdAt = null, expiresAt = null, activatedAt = null, sweep = false;
             try {
               const v = JSON.parse(await env.TOKENS_KV.get(name) || '{}');
               label = v.label || ''; createdAt = v.createdAt || null;
               expiresAt = v.expiresAt || null; activatedAt = v.activatedAt || null;
+              sweep = expiredBeyondGrace(v);
             } catch { /* keep blanks */ }
+            if (sweep) { await deleteTokenEverywhere(env, name); continue; }
             const status = activatedAt ? 'active' : (expiresAt && Date.parse(expiresAt) < Date.now() ? 'expired' : (expiresAt ? 'pending' : 'active'));
             rows.push({ id: await sha256Hex(name), label, createdAt, expiresAt, activatedAt, status, fingerprint: fingerprint(name), source: 'kv' });
           }

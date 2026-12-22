@@ -365,6 +365,40 @@ test('expiring link: pending token activates on first use; expired pending rejec
   assert.equal((await call(fetchFn, `/api/v1/token/${first.token}/archive/manifest.json`, e)).status, 200);
 });
 
+test('expired pending tokens are deleted 10 minutes after expiry', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const kv = new MockKV();
+  const e = adminEnv(kv);
+  const cookie = (await login(fetchFn, e)).headers.get('Set-Cookie').split(';')[0];
+  const mint = async label => {
+    const r = await fetchFn(new Request('https://w.test/api/v1/admin/api/tokens', {
+      method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ label }) }), e);
+    return r.json();
+  };
+  const list = async () => (await (await fetchFn(new Request('https://w.test/api/v1/admin/api/tokens', { headers: { Cookie: cookie } }), e)).json());
+  const setExpiry = async (token, offsetMs) => {
+    const rec = JSON.parse(await kv.get(token));
+    await kv.put(token, JSON.stringify({ ...rec, expiresAt: new Date(Date.now() + offsetMs).toISOString() }));
+  };
+
+  const grace = await mint('grace'); // expired 5 min ago: still listed, still stored
+  await setExpiry(grace.token, -5 * 60 * 1000);
+  let rows = await list();
+  assert.equal(rows.find(r => r.label === 'grace')?.status, 'expired');
+  assert.ok(await kv.get(grace.token));
+
+  const stale = await mint('stale'); // expired 11 min ago: swept by the list call
+  await setExpiry(stale.token, -11 * 60 * 1000);
+  rows = await list();
+  assert.equal(rows.find(r => r.label === 'stale'), undefined);
+  assert.equal(await kv.get(stale.token), null);
+
+  const authSweep = await mint('auth-sweep'); // swept by an auth attempt too
+  await setExpiry(authSweep.token, -11 * 60 * 1000);
+  assert.equal((await call(fetchFn, `/api/v1/token/${authSweep.token}/archive/manifest.json`, e)).status, 401);
+  assert.equal(await kv.get(authSweep.token), null);
+});
+
 test('revoke falls back to hash scan when the id index key is missing', async () => {
   const fetchFn = createWorker({ fetcher: mockFetcher() });
   const kv = new MockKV();
