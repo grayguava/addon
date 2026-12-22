@@ -57,8 +57,13 @@ function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength =
   fetcher.calls = calls;
   return fetcher;
 }
-const env = { TOKENS_JSON: JSON.stringify({ 'tok-valid-123': 'alice' }) };
-const call = (fetchFn, path, e = env) => fetchFn(new Request(`https://w.test${path}`), e);
+function seededKV() {
+  const kv = new MockKV();
+  kv.map.set('tok-valid-123', JSON.stringify({ label: 'alice', createdAt: '2026-01-01T00:00:00.000Z' }));
+  return kv;
+}
+const makeEnv = () => ({ TOKENS_KV: seededKV() });
+const call = (fetchFn, path, e = makeEnv()) => fetchFn(new Request(`https://w.test${path}`), e);
 const streamFrom = async (fetchFn, source) => {
   const res = await call(fetchFn, `/api/v1/token/tok-valid-123/${source}/search?q=song`);
   const { tracks } = await res.clone().json();
@@ -79,8 +84,8 @@ test('auth: missing/unknown token -> 401 on every source route, token not echoed
   }
   // valid token passes; root stays public
   assert.equal((await call(fetchFn, '/api/v1/token/tok-valid-123/archive/manifest.json')).status, 200);
-  assert.equal((await fetchFn(new Request('https://w.test/'), env)).status, 200);
-  // no TOKENS_JSON configured: fail closed
+  assert.equal((await fetchFn(new Request('https://w.test/'), makeEnv())).status, 200);
+  // no KV configured: fail closed
   assert.equal((await call(fetchFn, '/api/v1/token/tok-valid-123/archive/manifest.json', {})).status, 401);
 });
 
@@ -199,7 +204,7 @@ test('upstream 429 propagates with Retry-After', async () => {
 
 test('rate limiter binding -> 429; absent binding is a no-op', async () => {
   const fetchFn = createWorker({ fetcher: mockFetcher() });
-  const limited = { ...env, REQUEST_LIMITER: { limit: async () => ({ success: false }) } };
+  const limited = { ...makeEnv(), REQUEST_LIMITER: { limit: async () => ({ success: false }) } };
   const res = await call(fetchFn, '/api/v1/token/tok-valid-123/archive/manifest.json', limited);
   assert.equal(res.status, 429);
   assert.equal(res.headers.get('Retry-After'), '60');
@@ -207,7 +212,7 @@ test('rate limiter binding -> 429; absent binding is a no-op', async () => {
 
 test('PAUSED=true: search/stream 503, manifest still responds', async () => {
   const fetchFn = createWorker({ fetcher: mockFetcher() });
-  const paused = { ...env, PAUSED: 'true' };
+  const paused = { ...makeEnv(), PAUSED: 'true' };
   const search = await call(fetchFn, '/api/v1/token/tok-valid-123/archive/search?q=x', paused);
   assert.equal(search.status, 503);
   assert.equal(search.headers.get('Retry-After'), '21600');
@@ -221,7 +226,7 @@ class MockKV {
   async delete(k) { this.map.delete(k); }
   async list() { return { keys: [...this.map.keys()].map(name => ({ name })), list_complete: true }; }
 }
-const adminEnv = kv => ({ ...env, ADMIN_PASSWORD: 'correct horse', ...(kv ? { TOKENS_KV: kv } : {}) });
+const adminEnv = kv => ({ ADMIN_PASSWORD: 'correct horse', ...(kv ? { TOKENS_KV: kv } : {}) });
 async function login(fetchFn, e, password = 'correct horse') {
   const res = await fetchFn(new Request('https://w.test/api/v1/admin/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) }), e);
@@ -293,17 +298,17 @@ test('admin: login -> mint -> minted token authenticates -> list masked -> revok
   assert.ok(!listText.includes(token), 'list must not leak full tokens');
   const rows = JSON.parse(listText);
   assert.equal(rows.find(r => r.source === 'kv').label, 'bob');
-  assert.ok(rows.find(r => r.source === 'secret')); // TOKENS_JSON token listed, masked
+  assert.ok(rows.every(r => r.source === 'kv')); // no secret-store rows anymore
 
   const kvRow = rows.find(r => r.source === 'kv');
   const revoke = await authed('/api/v1/admin/api/tokens', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: kvRow.id }) });
   assert.equal(revoke.status, 200);
   assert.equal((await call(fetchFn, `/api/v1/token/${token}/archive/manifest.json`, e)).status, 401);
-  // secret-managed tokens cannot be revoked this way
+  // unknown token id -> 404
   const { createHash } = await import('node:crypto');
-  const secretId = createHash('sha256').update('tok-valid-123').digest('hex');
-  const bad = await authed('/api/v1/admin/api/tokens', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: secretId }) });
-  assert.equal(bad.status, 403);
+  const unknownId = createHash('sha256').update('no-such-token').digest('hex');
+  const bad = await authed('/api/v1/admin/api/tokens', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: unknownId }) });
+  assert.equal(bad.status, 404);
 });
 
 test('admin Bearer session: login returns session token, header authenticates without cookie', async () => {

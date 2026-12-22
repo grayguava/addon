@@ -351,9 +351,7 @@ function ctEqual(a, b) {
   for (let i = 0; i < n; i++) diff |= (i < a.length ? a.charCodeAt(i) : 0) ^ (i < b.length ? b.charCodeAt(i) : 0);
   return diff === 0;
 }
-function secretTokens(env) {
-  try { return JSON.parse(env.TOKENS_JSON || '{}') || {}; } catch { return {}; }
-}
+
 /** Token gate (insert device attestation here later, without touching adapters). Fails closed. */
 export function withTokenAuth(handler) {
   return async (req, env = {}) => {
@@ -361,7 +359,7 @@ export function withTokenAuth(handler) {
     const { pathname } = new URL(req.url);
     if (isPublic(pathname) || pathname.startsWith('/api/v1/admin/')) return handler(req, env);
     const route = parseRoute(pathname);
-    let valid = !!route && Object.keys(secretTokens(env)).some(k => ctEqual(k, route.token));
+    let valid = false;
     if (!valid && route && env.TOKENS_KV?.get) {
       try {
         const raw = await env.TOKENS_KV.get(route.token);
@@ -507,8 +505,6 @@ export function withAdmin(handler) {
     if (p !== '/admin/api/tokens') return aj(req, env, { error: 'Not found' }, 404);
     if (req.method === 'GET') {
       const rows = [];
-      for (const [token, label] of Object.entries(secretTokens(env)))
-        rows.push({ label: String(label), createdAt: null, fingerprint: fingerprint(token), source: 'secret', status: 'active' });
       if (env.TOKENS_KV?.list) {
         let cursor;
         do {
@@ -548,8 +544,6 @@ export function withAdmin(handler) {
       const body = await jsonBody(req);
       const id = typeof body?.id === 'string' ? body.id : '';
       if (!/^[0-9a-f]{64}$/.test(id)) return aj(req, env, { error: 'Invalid request' }, 400);
-      for (const secret of Object.keys(secretTokens(env)))
-        if (ctEqual(await sha256Hex(secret), id)) return aj(req, env, { error: 'Secret-managed token; revoke it via TOKENS_JSON' }, 403);
       let token = await env.TOKENS_KV.get(`id:${id}`);
       if (!token && env.TOKENS_KV.list) {
         // Index miss (KV eventual consistency, or a lost index write):

@@ -5,7 +5,7 @@
 // wrangler.toml values (KV id) are reused.
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -248,7 +248,6 @@ async function main() {
     else ok(`Pages project ready: ${pagesProject}`);
   }
   const secretEntries = [['ADMIN_PASSWORD', adminPassword], ['ADMIN_SESSION_SECRET', sessionSecret]];
-  if (firstToken) secretEntries.push(['TOKENS_JSON', JSON.stringify({ [firstToken]: firstLabel })]);
   if (DRY) for (const [name] of secretEntries) console.log(dim(`\t[dry-run] wrangler pages secret bulk (${name})`));
   else {
     const file = join(tmpdir(), `lossless-secrets-${process.pid}.json`);
@@ -259,6 +258,21 @@ async function main() {
     } finally { rmSync(file, { force: true }); }
   }
   for (const [name] of secretEntries) ok(`${name} set`);
+  if (firstToken) {
+    const now = new Date();
+    const record = JSON.stringify({
+      label: firstLabel,
+      createdAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + 15 * 60 * 1000).toISOString(),
+      activatedAt: null,
+    });
+    const idKey = `id:${createHash('sha256').update(firstToken).digest('hex')}`;
+    for (const [key, value] of [[firstToken, record], [idKey, firstToken]]) {
+      const r = await withSpinner('Writing first token to KV', () => wrangler(['kv', 'key', 'put', '--binding', 'TOKENS_KV', key, value]));
+      if (r.code !== 0) throw errOut('wrangler kv key put', r);
+    }
+    ok(`First invite token stored for "${firstLabel}"`);
+  }
 
   section('Deploying');
   let pagesOrigin = '';

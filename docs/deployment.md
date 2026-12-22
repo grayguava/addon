@@ -28,7 +28,6 @@ npx wrangler kv namespace create TOKENS_KV
 # Paste the returned id into wrangler.toml [[kv_namespaces]].
 # Namespace ids are not secrets, but this copy is gitignored by policy.
 npx wrangler pages secret put ADMIN_PASSWORD --project-name legato-addon
-npx wrangler pages secret put TOKENS_JSON --project-name legato-addon   # optional
 npm run deploy
 ```
 
@@ -39,7 +38,9 @@ deploy script, or the dashboard):
 | --- | --- | --- |
 | `ADMIN_PASSWORD` | yes | Admin UI login. Unset → login answers 503 (fail closed). |
 | `ADMIN_SESSION_SECRET` | recommended | HMAC key for admin sessions. Falls back to `ADMIN_PASSWORD` when unset. |
-| `TOKENS_JSON` | optional | Extra invite tokens as `{"<token>":"label"}`. UI-minted tokens in KV work without it. |
+
+Invite tokens themselves are not secrets: they live in KV as ordinary
+records and are minted/revoked from the admin UI.
 
 Tokens minted in the UI expire 15 minutes after minting unless connected
 (first authenticated request) before then. Connecting activates the
@@ -50,8 +51,8 @@ token permanently.
 - **Pause:** set `PAUSED = "true"` in `wrangler.toml` and redeploy.
   Search/stream answer 503 with `Retry-After: 21600`; manifests still
   respond.
-- **Revoke a person:** revoke in the admin UI (KV tokens), or remove the
-  entry from `TOKENS_JSON`, re-run `pages secret put`, and redeploy.
+- **Revoke a person:** revoke in the admin UI (Manage tab). Every token
+  listed there is deletable.
 - **Custom domain:** attach it to the Pages project in the dashboard
   (Workers & Pages → project → Custom domains). Share links then use
   that origin; no code or config change needed.

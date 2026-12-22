@@ -50,9 +50,9 @@ Tokens minted in the admin UI expire 15 minutes after minting unless
 connected (first authenticated request) before then. Connecting activates
 the token permanently; revoke in the UI to cut it off.
 
-Tokens live in two stores. The server checks the TOKENS_JSON secret
-first (constant-time comparison), then KV (TOKENS_KV), where the admin
-UI mints and revokes tokens. Unknown or missing token → 401. Per-IP rate
+Tokens live in KV (TOKENS_KV). The admin UI mints and revokes them;
+every token in Manage is deletable there. Unknown or missing token →
+401. Per-IP rate
 limiting (240 req / 60 s, KV-counter based) → 429 with Retry-After.
 No hardware attestation in v1; withTokenAuth in functions/lib.mjs is
 the insertion point for it later.
