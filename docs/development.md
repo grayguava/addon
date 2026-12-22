@@ -4,19 +4,26 @@
 
 ```
 web/            static admin UI (index.html, app.css, app.js, config.js, logo.png)
-functions/      Pages Functions: _middleware.js entrypoint, lib.mjs (all logic), lib.test.mjs
+functions/      Pages Functions: _middleware.js entrypoint, index.mjs composition,
+                addon.mjs routes, core/ shared plumbing, stream/ header
+                verification and resolution, sources/ one module per
+                source behind a registry, auth/ token, session, admin,
+                and middleware
+tests/          addon.test.mjs (routes/auth/admin), verify.test.mjs (header parser)
 scripts/        deploy.mjs (interactive deploy TUI), probe.mjs (live probe)
 wrangler.toml.example   committed template; copy to gitignored wrangler.toml
 .dev.vars.example       committed template; copy to gitignored .dev.vars
 docs/           this documentation
 ```
 
-`functions/_middleware.js` routes `/api/v1/*` requests to the handler in
-`functions/lib.mjs` and passes everything else to the static files.
-The handler chain is pause switch → rate limiter → token auth → admin
-API → add-on handler. Adapters (Internet Archive, Musopen, Monochrome)
-sit behind one internal interface in `lib.mjs`; add device attestation
-inside `withTokenAuth` later without touching adapters.
+`functions/_middleware.js` routes `/api/v1/*` requests to the composed
+handler (`functions/index.mjs`) and passes everything else to the static
+files. The handler chain is pause switch → rate limiter → token auth →
+admin API → add-on handler. Sources sit behind one plugin contract in
+`functions/sources/` (`search(q, ctx)` and `resolveTarget(id)` behind
+the registry in `sources/index.mjs`): to add a source, write one module
+and add one registry line; to remove one, delete both. Add device
+attestation inside `withTokenAuth` later without touching sources.
 
 ## Local dev
 

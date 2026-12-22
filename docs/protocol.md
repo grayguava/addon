@@ -28,7 +28,7 @@ Known gap, deliberate for v1: `bitchordAuth` is not set. Declaring it
 requires verifying official-app hardware proofs, which is out of scope
 for v1 (see `prompt.md`: no attestation layer). Without it the add-on
 still works in BitChord, with an "Outdated addon" note in Sources.
-`withTokenAuth` in `functions/lib.mjs` is the insertion point when
+`withTokenAuth` in `functions/auth/token.mjs` is the insertion point when
 attestation lands.
 
 ## Search
@@ -81,7 +81,7 @@ combined route resolves any source transparently.
 
 ## Test coverage
 
-`functions/lib.test.mjs` covers manifest/search/stream shapes against
+`tests/addon.test.mjs` covers manifest/search/stream shapes against
 fixture upstreams (mocked `fetch`, no live network), header
 classification (bare FLAC, ID3-prefixed FLAC, sub-16-bit FLAC rejected,
 MP3 and HTML errors rejected, MP4 `dfLa` accepted / `mp4a` rejected,

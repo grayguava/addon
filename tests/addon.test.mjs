@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorker, classifyHeader, flacInfo } from './lib.mjs';
+import { createWorker } from '../functions/index.mjs';
 
 const enc = new TextEncoder();
 function flacBytes({ sampleRate = 44100, channels = 2, bitDepth = 16, seconds = 200, id3 = false } = {}) {
@@ -133,27 +133,6 @@ test('musopen search scopes to the collection item', async () => {
   const body = await (await call(fetchFn, '/api/v1/token/tok-valid-123/musopen/search?q=chopin')).json();
   assert.equal(body.tracks.length, 1);
   assert.equal(body.tracks[0].artist, 'Musopen'); // collection credit preserved
-});
-
-test('header classification', async () => {
-  assert.equal(flacInfo(flacBytes()).sampleRate, 44100);
-  assert.equal(flacInfo(flacBytes({ id3: true })).bitDepth, 16);
-  assert.throws(() => flacInfo(flacBytes({ bitDepth: 8 })));
-  assert.throws(() => flacInfo(flacBytes({ sampleRate: 8000 })));
-  assert.equal(classifyHeader(flacBytes()).kind, 'flac');
-  assert.equal(classifyHeader(flacBytes({ id3: true })).kind, 'flac');
-  assert.throws(() => classifyHeader(flacBytes({ bitDepth: 8 })), /below lossless/);
-  assert.throws(() => classifyHeader(new Uint8Array([0xff, 0xfb, 0x90, 0]))); // MP3 frame
-  assert.throws(() => classifyHeader(enc.encode('<!DOCTYPE html><html>nope'))); // HTML error page
-  assert.throws(() => classifyHeader(enc.encode('{"error":"nope"}'))); // JSON error page
-  assert.equal(classifyHeader(mp4Bytes('dfLa')).codec, 'flac');
-  assert.equal(classifyHeader(mp4Bytes('alac')).codec, 'alac');
-  assert.throws(() => classifyHeader(mp4Bytes('mp4a')));
-  assert.equal(classifyHeader(mp4Bytes(null)).kind, 'unchecked'); // sample desc not probed
-  const ogg = classifyHeader(oggFlacBytes());
-  assert.equal(ogg.kind, 'unchecked'); assert.equal(ogg.codec, 'flac');
-  const wav = new Uint8Array(44); wav.set(enc.encode('RIFF'), 0); wav.set(enc.encode('WAVE'), 8);
-  assert.equal(classifyHeader(wav).codec, 'wav');
 });
 
 test('stream rejects lossy/error media with 502, accepts unchecked', async () => {

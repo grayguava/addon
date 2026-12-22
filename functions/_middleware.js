@@ -1,5 +1,5 @@
 // Pages entry: API routes go to the handler, everything else is static web/.
-import { createWorker } from './lib.mjs';
+import { createWorker } from './index.mjs';
 const handler = createWorker();
 export async function onRequest(context) {
   const { pathname } = new URL(context.request.url);

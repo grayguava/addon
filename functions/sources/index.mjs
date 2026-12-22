@@ -1,0 +1,34 @@
+import { createArchiveSource } from './archive.mjs';
+import { createMusopenSource } from './musopen.mjs';
+import { createMonochromeSource } from './monochrome.mjs';
+
+export const SOURCE_NAMES = ['archive', 'musopen', 'monochrome'];
+export const COMBINED_MANIFEST = {
+  id: 'com.grayguava.losslessaddon', name: 'Invite-based lossless server',
+  description: 'All sources in one add-on: Internet Archive, Musopen, and Monochrome. Search aggregates every source; streams resolve from the recording ID.',
+};
+
+/**
+ * Registry: add a source by creating one module in this folder and one
+ * line here. Combined routes iterate SOURCE_NAMES automatically.
+ */
+export function createSources(ctx) {
+  return {
+    archive: createArchiveSource(ctx),
+    musopen: createMusopenSource(ctx),
+    monochrome: createMonochromeSource(ctx),
+  };
+}
+
+/**
+ * Canonical: /api/v1/token/<token>/... Source is null for the combined
+ * single-link routes. Null for public paths. No legacy aliases: v1 is
+ * the only schema (no userbase yet, clean start).
+ */
+export function parseRoute(pathname) {
+  const parts = pathname.split('/').filter(Boolean);
+  if (!(parts[0] === 'api' && parts[1] === 'v1' && parts[2] === 'token' && parts.length >= 4)) return null;
+  if (SOURCE_NAMES.includes(parts[4])) return { token: parts[3], source: parts[4], rest: parts.slice(5) };
+  return { token: parts[3], source: null, rest: parts.slice(4) };
+}
+export function isPublic(pathname) { return pathname === '/' || pathname === '/api/v1/health'; }
