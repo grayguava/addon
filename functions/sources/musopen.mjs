@@ -9,7 +9,7 @@ export function createMusopenSource(ctx) {
       id: 'com.grayguava.losslessaddon.musopen', name: 'Musopen (invite)',
       description: 'Musopen collection on Internet Archive: original classical FLAC recordings. Collection credits are preserved when performer metadata is absent.',
     },
-    async search(q) {
+    async search(q, quality = 'lossless') {
       const data = await api.metadata(MUSOPEN_ITEM);
       if (!Array.isArray(data.files)) throw new SourceError('Musopen archive returned an invalid catalogue');
       const normalize = value => String(value).normalize('NFKC').toLowerCase();
@@ -17,6 +17,7 @@ export function createMusopenSource(ctx) {
       if (!terms.length) return [];
       return data.files.flatMap(f => {
         if (!isFlac(f.format) || !safeFile(f.name)) return [];
+        if (quality === 'hires' && !/^24bit/i.test(f.format || '')) return [];
         // This curated collection uses descriptive filenames, unlike arbitrary Archive uploads.
         const title = text(f.title) || f.name.split('/').at(-1).replace(/\.flac$/i, '');
         const artist = names(f.creator || f.artist || data.metadata?.creator);

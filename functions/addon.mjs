@@ -8,8 +8,10 @@ import { createResolver } from './stream/resolve.mjs';
 function manifestFor(sources, name) {
   const meta = name === 'all' ? COMBINED_MANIFEST : sources[name].manifest;
   return { ...meta, version: '1.0.0', resources: ['search', 'stream'], allowDownloads: true,
-    checkValidLossless: false, settings: [{ key: 'quality', type: 'select', default: 'best', options: [
-      { label: 'Best available (verified FLAC)', value: 'best' } ] }] };
+    checkValidLossless: false, settings: [{ key: 'quality', type: 'select', default: 'lossless', options: [
+      { label: 'Verified FLAC', value: 'lossless' },
+      { label: 'Any FLAC', value: 'flac' },
+      { label: 'Hi-Res FLAC', value: 'hires' } ] }] };
 }
 
 export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
@@ -30,16 +32,18 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
       if (rest.join('/') === 'manifest.json') return json(manifestFor(sources, source || 'all'));
       if (rest.join('/') === 'health') return json({ status: 'adapter-ready', source, upstreamVerified: false,
         note: 'Adapter availability only. Resolve a recording to check its lossless header.' });
-      if ((url.searchParams.get('quality') || 'best').toLowerCase() !== 'best') return json({ error: 'Unsupported quality; choose best' }, 400);
+      const rawQuality = (url.searchParams.get('quality') || 'lossless').toLowerCase();
+      const quality = rawQuality === 'best' ? 'flac' : rawQuality; // pre-picker clients stored 'best'
+      if (!['lossless', 'flac', 'hires'].includes(quality)) return json({ error: 'Unsupported quality; choose lossless, flac, or hires' }, 400);
       if (rest.length === 1 && rest[0] === 'search') {
         const q = (url.searchParams.get('q') || '').trim();
         if (q.length > 200) return json({ error: 'Search is too long' }, 400);
         if (!q) return json({ tracks: [] });
         if (source) {
-          const tracks = await memo(`${source}:search:${q}`, 60000, () => sources[source].search(q));
+          const tracks = await memo(`${source}:search:${quality}:${q}`, 60000, () => sources[source].search(q, quality));
           return json({ tracks });
         }
-        const settled = await Promise.allSettled(SOURCE_NAMES.map(s => memo(`${s}:search:${q}`, 60000, () => sources[s].search(q))));
+        const settled = await Promise.allSettled(SOURCE_NAMES.map(s => memo(`${s}:search:${quality}:${q}`, 60000, () => sources[s].search(q, quality))));
         const tracks = settled.flatMap(r => r.status === 'fulfilled' ? r.value : []).slice(0, 60);
         if (!tracks.length && settled.some(r => r.status === 'rejected')) throw settled.find(r => r.status === 'rejected').reason;
         return json({ tracks });
@@ -51,7 +55,7 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
           streamSource = Array.isArray(id) ? id[0] : null;
           if (!streamSource || !Object.hasOwn(sources, streamSource)) throw new SourceError('Invalid recording ID', 400);
         }
-        const stream = await memo(`${streamSource}:stream:${rest[1]}`, 30000, () => resolve(streamSource, rest[1]));
+        const stream = await memo(`${streamSource}:stream:${quality}:${rest[1]}`, 30000, () => resolve(streamSource, rest[1], quality));
         return json(stream);
       }
       return json({ error: 'Not found' }, 404);

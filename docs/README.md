@@ -20,7 +20,7 @@ All API routes live under /api/v1. There are no legacy aliases.
 | --- | --- |
 | `GET /api/v1/token/<token>/manifest.json` | combined single link: all sources, search aggregates |
 | `GET /api/v1/token/<token>/<source>/manifest.json` | also musopen, monochrome |
-| `GET /api/v1/token/<token>/<source>/search?q=...&quality=best` | quality other than best → 400; empty q → {"tracks":[]}; q over 200 chars → 400 |
+| `GET /api/v1/token/<token>/<source>/search?q=...&quality=lossless` | quality is lossless, flac, or hires (default lossless), other values → 400; empty q → {"tracks":[]}; q over 200 chars → 400 |
 | `GET /api/v1/token/<token>/<source>/stream/<opaque-id>?quality=best` | 404 = "not in this source" (clients fall through) |
 | `GET /api/v1/token/<token>/search` / `stream/<id>` | combined routes on the single link |
 | `GET /` | admin login page, token manager (password-gated) |

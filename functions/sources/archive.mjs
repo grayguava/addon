@@ -30,7 +30,7 @@ export function createArchiveSource(ctx) {
       id: 'com.grayguava.losslessaddon.archive', name: 'Archive (invite)',
       description: 'FLAC recordings from Internet Archive. Catalogue includes live recordings and independent releases; it is not a substitute for a studio catalogue.',
     },
-    async search(q) {
+    async search(q, quality = 'lossless') {
       // Treat user terms as literals; never accept a caller-provided Lucene expression.
       const terms = q.match(/[\p{L}\p{N}]+/gu) || [];
       if (!terms.length) return [];
@@ -44,7 +44,8 @@ export function createArchiveSource(ctx) {
         const id = item.identifier;
         if (!/^[\w.-]{1,160}$/.test(id) || id === '.' || id === '..') return [];
         const data = await api.metadata(id, signal);
-        const files = (data.files || []).filter(f => isFlac(f.format) && safeFile(f.name));
+        const files = (data.files || []).filter(f => isFlac(f.format) && safeFile(f.name) &&
+          (quality !== 'hires' || /^24bit/i.test(f.format || '')));
         return files.flatMap(f => {
           const title = text(f.title) || (files.length === 1 ? text(data.metadata?.title) : '');
           const artist = names(f.creator || f.artist || data.metadata?.creator);

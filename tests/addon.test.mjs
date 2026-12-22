@@ -95,7 +95,8 @@ test('manifest shape', async () => {
   assert.equal(body.allowDownloads, true);
   assert.equal(body.checkValidLossless, false);
   assert.deepEqual(body.resources, ['search', 'stream']);
-  assert.equal(body.settings[0].options[0].value, 'best');
+  assert.equal(body.settings[0].type, 'select');
+  assert.deepEqual(body.settings[0].options.map(o => o.value), ['lossless', 'flac', 'hires']);
 });
 
 test('search validation: quality, empty q, overlong q', async () => {
@@ -143,10 +144,30 @@ test('stream rejects lossy/error media with 502, accepts unchecked', async () =>
   }
   const fetchFn = createWorker({ fetcher: mockFetcher({ media: oggFlacBytes() }) });
   const id = await streamFrom(fetchFn, 'archive');
-  const body = await (await call(fetchFn, `/api/v1/token/tok-valid-123/archive/stream/${id}`)).json();
+  const body = await (await call(fetchFn, `/api/v1/token/tok-valid-123/archive/stream/${id}?quality=flac`)).json();
   assert.equal(body.sampleRate, undefined); // no measured metadata claimed
   assert.equal(body.quality, undefined);
   assert.equal(body.durationMs, 200000); // catalogue duration still derivable
+});
+
+test('quality tiers: lossless rejects unchecked, flac accepts, hires gates bit depth and filters search', async () => {
+  const oggFetch = createWorker({ fetcher: mockFetcher({ media: oggFlacBytes() }) });
+  const oggId = await streamFrom(oggFetch, 'archive');
+  assert.equal((await call(oggFetch, `/api/v1/token/tok-valid-123/archive/stream/${oggId}?quality=lossless`)).status, 502);
+  assert.equal((await call(oggFetch, `/api/v1/token/tok-valid-123/archive/stream/${oggId}?quality=flac`)).status, 200);
+
+  const fetchFn = createWorker({ fetcher: mockFetcher() }); // 16-bit fixture media
+  const id = await streamFrom(fetchFn, 'archive');
+  assert.equal((await call(fetchFn, `/api/v1/token/tok-valid-123/archive/stream/${id}?quality=hires`)).status, 502);
+  assert.equal((await call(fetchFn, `/api/v1/token/tok-valid-123/archive/stream/${id}?quality=lossless`)).status, 200);
+
+  const hiFetch = createWorker({ fetcher: mockFetcher({ media: flacBytes({ bitDepth: 24 }) }) });
+  const hiId = await streamFrom(hiFetch, 'archive');
+  assert.equal((await call(hiFetch, `/api/v1/token/tok-valid-123/archive/stream/${hiId}?quality=hires`)).status, 200);
+
+  const hiresSearch = await (await call(fetchFn, '/api/v1/token/tok-valid-123/archive/search?q=song&quality=hires')).json();
+  assert.equal(hiresSearch.tracks.length, 0); // fixture format is plain Flac, not 24bit
+  assert.equal((await call(fetchFn, '/api/v1/token/tok-valid-123/archive/search?q=song&quality=320')).status, 400);
 });
 
 test('duration mismatch vs catalogue -> 502', async () => {

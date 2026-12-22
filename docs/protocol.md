@@ -21,7 +21,7 @@ There are no legacy aliases. Breaking changes would ship as `/api/v2`.
 | `name` | "Invite-based lossless server" (combined), "<Source> (invite)" | Human-readable source name. |
 | `version` | `"1.0.0"` | Schema version. |
 | `resources` | `["search", "stream"]` | Search included; stream resolves by opaque id. |
-| `settings` | one `quality` select, `type: "select"`, default `"best"`, single option `{label: "Best available (verified FLAC)", value: "best"}` | Declaring options means clients send `quality=best`; other values get 400. |
+| `settings` | one `quality` select, `type: "select"`, default `"lossless"`, three options: Verified FLAC (`lossless`, first/default), Any FLAC (`flac`), Hi-Res FLAC (`hires`) | The picker needs at least two options; one option hides it. Clients send the picked value (or the first) as `quality=`; unknown values get 400. Legacy `best` from pre-picker clients is accepted as `flac`. |
 | `allowDownloads` | `true` | Deliberate: media URLs are upstream files served directly, downloads allowed by design. |
 | `checkValidLossless` | `false` | Deliberate: this server verifies the FLAC header itself before answering, so the client-side output gate is not needed. |
 | `description` | per-source text | Extra metadata, ignored by clients. |
@@ -43,7 +43,10 @@ sources; per-source routes exist under `/<source>/search`.
   `artworkURL` (absolute), `format: "flac"`, and
   `audioQuality: "LOSSLESS"`.
 - Empty `q` returns `{"tracks": []}`. `q` over 200 chars → 400.
-  `quality` other than `best` → 400.
+  `quality` must be `lossless`, `flac`, or `hires` (default `lossless`);
+  other values → 400. `hires` filters search to catalogue-known 24-bit
+  formats where the source exposes bit depth (Archive, Musopen);
+  Monochrome passes search and is gated at stream time.
 - Ordering: results are returned in source order (archive, musopen,
   monochrome) and are not re-ranked, per the guide's note that clients
   keep server order while evaluating matches. Combined responses cap
@@ -61,6 +64,9 @@ combined route resolves any source transparently.
   `"Lossless · 16-bit / 44.1 kHz"`, plus measured `sampleRate` and
   `bitDepth`. `channels` and `durationMs` are additive extensions that
   some clients read and others ignore.
+- Tier gates: `lossless` rejects unchecked containers (502); `hires`
+  additionally requires measured bit depth of at least 24 (502
+  otherwise); `flac` accepts both measured and unchecked.
 - Success (unchecked containers: MP4 without a probed sample
   description, Ogg FLAC, WAV, AIFF, Matroska): `url`, `codec`,
   `container`, `format`, `manifest: "none"`, `encrypted: false`, and
