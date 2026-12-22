@@ -302,7 +302,8 @@ async function main() {
     if (man.status === 401) ok('GET manifest without token -> 401');
     else fail(`GET manifest without token -> ${man.status} (expected 401)`);
     const home = await fetch(`${adminOrigin}/`);
-    console.log(home.status === 200 ? `  ${green('[ok]')} GET / -> 200 (admin UI)` : `  ${red('[x]')} GET / -> ${home.status} (expected 200)`);
+    if (home.status === 200) ok('GET / -> 200 (admin UI)');
+    else fail(`GET / -> ${home.status} (expected 200)`);
   }
   rule();
 
