@@ -21,7 +21,12 @@ npm test          :: offline test suite
 - [Deployment](docs/deployment.md)
 - [Development](docs/development.md)
 
-## Licensing
+## License
 
-GPL-3.0 (see LICENSE and NOTICE). Not affiliated with Internet Archive,
-Musopen, Monochrome, BitChord, or Legato.
+[![GNU GPLv3 Image](https://www.gnu.org/graphics/gplv3-127x51.png)](https://www.gnu.org/licenses/gpl-3.0.en.html)
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3. 
+See [LICENSE](LICENSE) for the full text and [NOTICE](NOTICE) for third-party attribution.
+
+Adapter shapes adapted from OpenTune's lossless-addon service (GPL-3.0).
+Internet Archive / Musopen recordings carry each item's own license (public domain / CC per item). Monochrome is a third-party public interface; availability and terms can change. This service is not official or affiliated with any upstream.
