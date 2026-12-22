@@ -283,12 +283,9 @@ async function main() {
       ['pages', 'deploy', 'web', '--project-name', pagesProject, '--branch', 'main', '--commit-dirty=true'], { inheritStdin: true }));
     reader.resume();
     if (r.code !== 0) throw errOut('wrangler pages deploy', r);
-    const urls = [...r.out.matchAll(/https:\/\/[^\s()"]+\.pages\.dev/g)].map(m => m[0]);
-    // Prefer the stable project origin over per-deployment hash subdomains.
-    const pick = urls.find(u => u === `https://${pagesProject}.pages.dev`) || urls.find(u => u.includes(pagesProject)) || urls[0] || '';
-    pagesOrigin = pick.replace(/^(https:\/\/[^/\s]+).*$/, '$1');
-    if (!pagesOrigin) pagesOrigin = (await ask('\tPaste the Pages URL (https://...pages.dev): ', '')).replace(/\/$/, '');
-    if (!pagesOrigin) throw new Error('No Pages URL available; aborting.');
+    // Stable project origin is deterministic (project name subdomain);
+    // deployment-hash URLs lag right after a deploy, so never smoke those.
+    pagesOrigin = `https://${pagesProject}.pages.dev`;
   }
   ok(`Pages origin: ${cyan(pagesOrigin)}`);
   const adminOrigin = customDomain ? `https://${customDomain}` : pagesOrigin;
@@ -296,8 +293,12 @@ async function main() {
   section('Smoke checks');
   if (DRY) warn('[dry-run] smoke checks skipped');
   else {
-    const health = await (await fetch(`${adminOrigin}/health`)).json().catch(() => ({}));
-    ok(`GET /health -> ${health.status || '?'}`);
+    for (let attempt = 0; attempt < 15; attempt++) {
+      try { const h = await (await fetch(`${adminOrigin}/api/v1/health`)).json(); if (h.status === 'ok') break; } catch { /* not live yet */ }
+      await new Promise(res => setTimeout(res, 3000));
+    }
+    const health = await (await fetch(`${adminOrigin}/api/v1/health`)).json().catch(() => ({}));
+    ok(`GET /api/v1/health -> ${health.status || '?'}`);
     const man = await fetch(`${adminOrigin}/api/v1/token/nope/archive/manifest.json`);
     if (man.status === 401) ok('GET manifest without token -> 401');
     else fail(`GET manifest without token -> ${man.status} (expected 401)`);
