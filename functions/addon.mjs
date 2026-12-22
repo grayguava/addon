@@ -5,9 +5,9 @@ import { opaque, unpack } from './core/ids.mjs';
 import { COMBINED_MANIFEST, SOURCE_NAMES, createSources, isPublic, parseRoute } from './sources/index.mjs';
 import { createResolver } from './stream/resolve.mjs';
 
-function manifestFor(sources, name) {
+function manifestFor(sources, name, displayName) {
   const meta = name === 'all' ? COMBINED_MANIFEST : sources[name].manifest;
-  return { ...meta, version: '1.0.0', resources: ['search', 'stream'], allowDownloads: true,
+  return { ...meta, ...(displayName ? { name: displayName } : {}), version: '1.0.0', resources: ['search', 'stream'], allowDownloads: true,
     checkValidLossless: false, settings: [{ key: 'quality', type: 'select', default: 'lossless', options: [
       { label: 'Verified FLAC', value: 'lossless' },
       { label: 'Any FLAC', value: 'flac' },
@@ -20,7 +20,7 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
   const ctx = { request: client.request, memo, encode: (src, ...parts) => opaque([src, ...parts]) };
   const sources = createSources(ctx);
   const resolve = createResolver(ctx, sources);
-  return async req => {
+  return async (req, env = {}) => {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (req.method !== 'GET') return json({ error: 'Method not allowed' }, 405, { Allow: 'GET, OPTIONS' });
     const url = new URL(req.url);
@@ -29,7 +29,17 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
     if (!route || (route.source && !Object.hasOwn(sources, route.source))) return json({ error: 'Not found' }, 404);
     const { source, rest } = route;
     try {
-      if (rest.join('/') === 'manifest.json') return json(manifestFor(sources, source || 'all'));
+      if (rest.join('/') === 'manifest.json') {
+        let displayName;
+        if (!source && env.TOKENS_KV?.get) {
+          try {
+            const rec = JSON.parse(await env.TOKENS_KV.get(route.token) || '{}');
+            const uname = rec.username || rec.label || '';
+            if (uname) displayName = `${uname.charAt(0).toUpperCase()}${uname.slice(1)}'s private addon`;
+          } catch { /* fall back to the default manifest name */ }
+        }
+        return json(manifestFor(sources, source || 'all', displayName));
+      }
       if (rest.join('/') === 'health') return json({ status: 'adapter-ready', source, upstreamVerified: false,
         note: 'Adapter availability only. Resolve a recording to check its lossless header.' });
       const rawQuality = (url.searchParams.get('quality') || 'lossless').toLowerCase();

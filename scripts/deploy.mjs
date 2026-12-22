@@ -227,9 +227,9 @@ async function main() {
   }
   const sessionSecret = newHex();
   const generate = (await ask('\tGenerate initial invite token? [y/n]: ', 'y')).toLowerCase().startsWith('y');
-  let firstToken = '', firstLabel = '';
+  let firstToken = '', firstUsername = '';
   if (generate) {
-    firstLabel = (await ask('\tLabel for generated invite token: ', 'owner')).replace(/["\\]/g, '').trim().slice(0, 64) || 'owner';
+    firstUsername = (await ask('\tUsername for generated invite token: ', 'owner')).replace(/["\\]/g, '').trim().slice(0, 64) || 'owner';
     firstToken = newToken();
   }
   rule();
@@ -261,7 +261,7 @@ async function main() {
   if (firstToken) {
     const now = new Date();
     const record = JSON.stringify({
-      label: firstLabel,
+      username: firstUsername,
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + 15 * 60 * 1000).toISOString(),
       activatedAt: null,
@@ -271,7 +271,7 @@ async function main() {
       const r = await withSpinner('Writing first token to KV', () => wrangler(['kv', 'key', 'put', '--binding', 'TOKENS_KV', key, value]));
       if (r.code !== 0) throw errOut('wrangler kv key put', r);
     }
-    ok(`First invite token stored for "${firstLabel}"`);
+    ok(`First invite token stored for "${firstUsername}"`);
   }
 
   section('Deploying');
@@ -313,7 +313,7 @@ async function main() {
 
   if (firstToken) {
     rule();
-    console.log(`\nYour first manifest link for ${firstLabel}:`);
+    console.log(`\nYour first manifest link for ${firstUsername}:`);
     console.log(`${adminOrigin}/api/v1/token/${firstToken}/manifest.json`);
   }
 }

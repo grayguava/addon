@@ -46,7 +46,7 @@
       <div id="generateView">
         <p class="muted">Share one link per person. Connect it within 15 minutes or it expires; once connected it stays valid until revoked.</p>
         <form class="row" id="mintForm">
-          <input id="label" maxlength="64" placeholder="Label, e.g. alice" autocomplete="off">
+          <input id="username" maxlength="64" placeholder="Username, e.g. alice" autocomplete="off">
           <button type="submit">Generate</button>
         </form>
         <p class="err" id="mintErr"></p>
@@ -54,7 +54,7 @@
       </div>
       <div id="manageView" hidden>
         <div class="row manage-head">
-          <input id="searchInput" type="search" placeholder="Search labels…" autocomplete="off" aria-label="Search token labels">
+          <input id="searchInput" type="search" placeholder="Search usernames…" autocomplete="off" aria-label="Search token usernames">
           <div class="menu-wrap">
             <button type="button" class="iconbtn" id="filterBtn" title="Filter: All" aria-label="Filter tokens" aria-haspopup="true" aria-expanded="false">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>

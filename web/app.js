@@ -74,13 +74,13 @@ const SORTS = ['Newest first', 'Oldest first', 'A-Z', 'Z-A'];
 const FILTERS = ['All', 'Active', 'Pending', 'Expired'];
 function visibleRows() {
   const q = $('searchInput').value.trim().toLowerCase();
-  let rows = tokenRows.filter(t => !q || String(t.label || '').toLowerCase().includes(q));
+  let rows = tokenRows.filter(t => !q || String(t.username || '').toLowerCase().includes(q));
   if (filterMode) rows = rows.filter(t => (t.status || 'active') === FILTERS[filterMode].toLowerCase());
   const byDate = (a, b) => (Date.parse(a.createdAt || 0) || 0) - (Date.parse(b.createdAt || 0) || 0);
   return [...rows].sort((a, b) => {
     if (sortMode === 0) return byDate(b, a);
     if (sortMode === 1) return byDate(a, b);
-    const la = String(a.label || ''), lb = String(b.label || '');
+    const la = String(a.username || ''), lb = String(b.username || '');
     return sortMode === 2 ? la.localeCompare(lb) : lb.localeCompare(la);
   });
 }
@@ -176,18 +176,18 @@ function renderTokens() {
   $('searchEmpty').hidden = !(tokenRows.length && !rows.length);
   if (!tokenRows.length) { $('list').innerHTML = '<p class="empty">No tokens yet — generate a token first.</p>'; return; }
   if (!rows.length) { $('list').innerHTML = ''; return; }
-  let h = '<table><thead><tr><th>Label</th><th>Created</th><th>Token</th><th>Source</th><th>Status</th><th></th></tr></thead><tbody>';
+  let h = '<table><thead><tr><th>Username</th><th>Created</th><th>Token</th><th>Source</th><th>Status</th><th></th></tr></thead><tbody>';
   for (const t of rows) {
     const action = t.source === 'kv'
       ? '<button type="button" class="danger" data-revoke="' + esc(t.id) + '">Revoke</button>'
       : '<span class="muted">via secret</span>';
     const created = t.createdAt ? esc(fmtDate(t.createdAt)) : '—';
-    h += '<tr><td>' + esc(t.label || '') + '</td><td class="date-cell">' + created + '</td><td><code>••••' + esc(t.fingerprint) + '</code></td><td><span class="badge">' + esc(t.source) + '</span></td><td><span class="status-text st-' + esc(t.status || 'active') + '">' + esc(t.status || 'active') + '</span></td><td style="text-align:right">' + action + '</td></tr>';
+    h += '<tr><td>' + esc(t.username || '') + '</td><td class="date-cell">' + created + '</td><td><code>••••' + esc(t.fingerprint) + '</code></td><td><span class="badge">' + esc(t.source) + '</span></td><td><span class="status-text st-' + esc(t.status || 'active') + '">' + esc(t.status || 'active') + '</span></td><td style="text-align:right">' + action + '</td></tr>';
   }
   $('list').innerHTML = h + '</tbody></table>';
   document.querySelectorAll('[data-revoke]').forEach(b => b.onclick = async () => {
-    const label = b.closest('tr').querySelector('td').textContent;
-    if (!await askConfirm('Revoke "' + label + '"?', 'Its links stop working immediately. This cannot be undone.', 'Revoke', b)) return;
+    const username = b.closest('tr').querySelector('td').textContent;
+    if (!await askConfirm('Revoke "' + username + '"?', 'Its links stop working immediately. This cannot be undone.', 'Revoke', b)) return;
     const r = await api('/api/v1/admin/api/tokens', { method: 'DELETE', body: JSON.stringify({ id: b.dataset.revoke }) });
     if (r.ok) load(); else alert('Revoke failed (' + r.status + ')');
   });
@@ -213,22 +213,22 @@ $('loginForm').addEventListener('submit', async ev => {
 });
 $('mintForm').addEventListener('submit', async ev => {
   ev.preventDefault(); $('mintErr').textContent = '';
-  const label = $('label').value.trim();
-  if (!label) { $('mintErr').textContent = 'Label is required.'; $('label').focus(); return; }
-  const r = await api('/api/v1/admin/api/tokens', { method: 'POST', body: JSON.stringify({ label }) });
+  const username = $('username').value.trim();
+  if (!username) { $('mintErr').textContent = 'Username is required.'; $('username').focus(); return; }
+  const r = await api('/api/v1/admin/api/tokens', { method: 'POST', body: JSON.stringify({ username }) });
   const b = await r.json().catch(() => ({}));
   if (r.status === 401) { sessionExpired(); return; }
   if (!r.ok) { $('mintErr').textContent = b.error || 'Mint failed (' + r.status + ')'; return; }
   const fresh = $('fresh');
   const url = manifestLink(b.token);
-  fresh.innerHTML = '<div class="fresh"><p class="muted" style="margin-top:0">New token for <b>' + esc(b.label) + '</b>:</p>'
+  fresh.innerHTML = '<div class="fresh"><p class="muted" style="margin-top:0">New token for <b>' + esc(b.username) + '</b>:</p>'
     + '<div class="dualbox"><div class="dual-link"><code>' + esc(url) + '</code></div>'
     + '<div class="dual-row"><span class="dual-exp">expires in <span class="exp-time" id="expTimer">15:00</span></span>'
     + '<button type="button" class="ghost dual-copy" data-copy="' + esc(url) + '">Copy</button></div></div></div>';
   startExpiryCountdown(b.expiresAt);
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   fresh.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
-  $('label').value = ''; load();
+  $('username').value = ''; load();
 });
 $('out').onclick = async () => {
   if (!await askConfirm('Log out?', 'Your session ends. Tokens you minted keep working; this only signs you out here.', 'Log out', $('out'))) return;

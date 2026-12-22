@@ -64,16 +64,16 @@ export function withAdmin(handler) {
           const page = await env.TOKENS_KV.list(cursor ? { cursor } : {});
           for (const { name } of page.keys) {
             if (name.startsWith('id:') || name.startsWith('rl:')) continue;
-            let label = '', createdAt = null, expiresAt = null, activatedAt = null, sweep = false;
+            let username = '', createdAt = null, expiresAt = null, activatedAt = null, sweep = false;
             try {
               const v = JSON.parse(await env.TOKENS_KV.get(name) || '{}');
-              label = v.label || ''; createdAt = v.createdAt || null;
+              username = v.username || v.label || ''; createdAt = v.createdAt || null;
               expiresAt = v.expiresAt || null; activatedAt = v.activatedAt || null;
               sweep = expiredBeyondGrace(v);
             } catch { /* keep blanks */ }
             if (sweep) { await deleteTokenEverywhere(env, name); continue; }
             const status = activatedAt ? 'active' : (expiresAt && Date.parse(expiresAt) < Date.now() ? 'expired' : (expiresAt ? 'pending' : 'active'));
-            rows.push({ id: await sha256Hex(name), label, createdAt, expiresAt, activatedAt, status, fingerprint: fingerprint(name), source: 'kv' });
+            rows.push({ id: await sha256Hex(name), username, createdAt, expiresAt, activatedAt, status, fingerprint: fingerprint(name), source: 'kv' });
           }
           cursor = page.list_complete ? null : page.cursor;
         } while (cursor);
@@ -84,15 +84,15 @@ export function withAdmin(handler) {
       if (!env.TOKENS_KV?.put) return aj(req, env, { error: 'Token storage (KV) is not configured' }, 503);
       const body = await jsonBody(req);
       if (!body) return aj(req, env, { error: 'Invalid request' }, 400);
-      const label = String(body.label ?? '').trim().slice(0, 64);
-      if (!label) return aj(req, env, { error: 'Label is required' }, 400);
+      const username = String(body.username ?? body.label ?? '').trim().slice(0, 64);
+      if (!username) return aj(req, env, { error: 'Username is required' }, 400);
       const bytes = new Uint8Array(32); crypto.getRandomValues(bytes);
       const token = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
       const createdAt = new Date();
       const expiresAt = new Date(createdAt.getTime() + 15 * 60 * 1000).toISOString();
-      await env.TOKENS_KV.put(token, JSON.stringify({ label, createdAt: createdAt.toISOString(), expiresAt, activatedAt: null }));
+      await env.TOKENS_KV.put(token, JSON.stringify({ username, createdAt: createdAt.toISOString(), expiresAt, activatedAt: null }));
       await env.TOKENS_KV.put(`id:${await sha256Hex(token)}`, token);
-      return aj(req, env, { token, label, expiresAt });
+      return aj(req, env, { token, username, expiresAt });
     }
     if (req.method === 'DELETE') {
       if (!env.TOKENS_KV?.delete) return aj(req, env, { error: 'Token storage (KV) is not configured' }, 503);

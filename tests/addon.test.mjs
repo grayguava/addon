@@ -59,7 +59,7 @@ function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength =
 }
 function seededKV() {
   const kv = new MockKV();
-  kv.map.set('tok-valid-123', JSON.stringify({ label: 'alice', createdAt: '2026-01-01T00:00:00.000Z' }));
+  kv.map.set('tok-valid-123', JSON.stringify({ username: 'alice', createdAt: '2026-01-01T00:00:00.000Z' }));
   return kv;
 }
 const makeEnv = () => ({ TOKENS_KV: seededKV() });
@@ -285,11 +285,11 @@ test('admin: login -> mint -> minted token authenticates -> list masked -> revok
   const authed = (path, init = {}) => fetchFn(new Request(`https://w.test${path}`, { ...init, headers: { Cookie: cookie } }), e);
   assert.deepEqual(await (await authed('/api/v1/admin/api/me')).json(), { configured: true, authed: true });
 
-  const blank = await authed('/api/v1/admin/api/tokens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: '   ' }) });
+  const blank = await authed('/api/v1/admin/api/tokens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: '   ' }) });
   assert.equal(blank.status, 400);
-  assert.equal((await blank.json()).error, 'Label is required');
+  assert.equal((await blank.json()).error, 'Username is required');
 
-  const mint = await authed('/api/v1/admin/api/tokens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'bob' }) });
+  const mint = await authed('/api/v1/admin/api/tokens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'bob' }) });
   assert.equal(mint.status, 200);
   const { token } = await mint.json();
   assert.equal((await call(fetchFn, `/api/v1/token/${token}/archive/manifest.json`, e)).status, 200);
@@ -297,7 +297,7 @@ test('admin: login -> mint -> minted token authenticates -> list masked -> revok
   const listText = await (await authed('/api/v1/admin/api/tokens')).text();
   assert.ok(!listText.includes(token), 'list must not leak full tokens');
   const rows = JSON.parse(listText);
-  assert.equal(rows.find(r => r.source === 'kv').label, 'bob');
+  assert.equal(rows.find(r => r.source === 'kv').username, 'bob');
   assert.ok(rows.every(r => r.source === 'kv')); // no secret-store rows anymore
 
   const kvRow = rows.find(r => r.source === 'kv');
@@ -326,7 +326,13 @@ test('combined single link: manifest, aggregated search, stream resolves by id s
   const fetchFn = createWorker({ fetcher: mockFetcher() });
   const man = await (await call(fetchFn, '/api/v1/token/tok-valid-123/manifest.json')).json();
   assert.equal(man.id, 'com.grayguava.losslessaddon');
+  assert.equal(man.name, "Alice's private addon"); // seeded username, capitalized
   assert.deepEqual(man.resources, ['search', 'stream']);
+  // legacy records with a `label` field still personalize the name
+  const legacyKv = new MockKV();
+  legacyKv.map.set('legacy-tok', JSON.stringify({ label: 'legacy' }));
+  const legacyMan = await (await fetchFn(new Request('https://w.test/api/v1/token/legacy-tok/manifest.json'), { TOKENS_KV: legacyKv })).json();
+  assert.equal(legacyMan.name, "Legacy's private addon");
   const search = await (await call(fetchFn, '/api/v1/token/tok-valid-123/search?q=song')).json();
   assert.equal(search.tracks.length, 2); // archive + monochrome fixtures; musopen has no "song"
   const arcId = opaqueId(['archive', 'item1', '01 Song.flac']);
@@ -343,9 +349,9 @@ test('expiring link: pending token activates on first use; expired pending rejec
   const kv = new MockKV();
   const e = adminEnv(kv);
   const cookie = (await login(fetchFn, e)).headers.get('Set-Cookie').split(';')[0];
-  const mint = async label => {
+  const mint = async username => {
     const r = await fetchFn(new Request('https://w.test/api/v1/admin/api/tokens', {
-      method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ label }) }), e);
+      method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) }), e);
     return r.json();
   };
   const first = await mint('exp-a');
@@ -370,9 +376,9 @@ test('expired pending tokens are deleted 10 minutes after expiry', async () => {
   const kv = new MockKV();
   const e = adminEnv(kv);
   const cookie = (await login(fetchFn, e)).headers.get('Set-Cookie').split(';')[0];
-  const mint = async label => {
+  const mint = async username => {
     const r = await fetchFn(new Request('https://w.test/api/v1/admin/api/tokens', {
-      method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ label }) }), e);
+      method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) }), e);
     return r.json();
   };
   const list = async () => (await (await fetchFn(new Request('https://w.test/api/v1/admin/api/tokens', { headers: { Cookie: cookie } }), e)).json());
@@ -384,13 +390,13 @@ test('expired pending tokens are deleted 10 minutes after expiry', async () => {
   const grace = await mint('grace'); // expired 5 min ago: still listed, still stored
   await setExpiry(grace.token, -5 * 60 * 1000);
   let rows = await list();
-  assert.equal(rows.find(r => r.label === 'grace')?.status, 'expired');
+  assert.equal(rows.find(r => r.username === 'grace')?.status, 'expired');
   assert.ok(await kv.get(grace.token));
 
   const stale = await mint('stale'); // expired 11 min ago: swept by the list call
   await setExpiry(stale.token, -11 * 60 * 1000);
   rows = await list();
-  assert.equal(rows.find(r => r.label === 'stale'), undefined);
+  assert.equal(rows.find(r => r.username === 'stale'), undefined);
   assert.equal(await kv.get(stale.token), null);
 
   const authSweep = await mint('auth-sweep'); // swept by an auth attempt too
@@ -405,7 +411,7 @@ test('revoke falls back to hash scan when the id index key is missing', async ()
   const e = adminEnv(kv);
   const cookie = (await login(fetchFn, e)).headers.get('Set-Cookie').split(';')[0];
   const mintRes = await fetchFn(new Request('https://w.test/api/v1/admin/api/tokens', {
-    method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'orphan' }) }), e);
+    method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'orphan' }) }), e);
   const { token } = await mintRes.json();
   const { createHash } = await import('node:crypto');
   const id = createHash('sha256').update(token).digest('hex');
@@ -421,7 +427,7 @@ test('admin: mint without KV -> 503; tampered session cookie -> 401', async () =
   const e = adminEnv(null);
   const cookie = (await login(fetchFn, e)).headers.get('Set-Cookie').split(';')[0];
   const mint = await fetchFn(new Request('https://w.test/api/v1/admin/api/tokens', {
-    method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: '{"label":"x"}' }), e);
+    method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: '{"username":"x"}' }), e);
   assert.equal(mint.status, 503);
   const tamperedValue = cookie.split('.');
   tamperedValue[1] = (tamperedValue[1][0] === '0' ? '1' : '0') + tamperedValue[1].slice(1);
@@ -441,7 +447,7 @@ test('v1 canonical paths: /api/v1/token/... and /api/v1/admin/...', async () => 
   const fetchFn = createWorker({ fetcher: mockFetcher() });
   const man = await (await call(fetchFn, '/api/v1/token/tok-valid-123/manifest.json')).json();
   assert.equal(man.id, 'com.grayguava.losslessaddon');
-  assert.equal(man.name, 'Invite-based lossless server');
+  assert.equal(man.name, "Alice's private addon");
   assert.equal(man.version, '1.0.0');
   assert.equal((await call(fetchFn, '/api/v1/token/tok-valid-123/archive/manifest.json')).status, 200);
   assert.equal((await call(fetchFn, '/api/v1/token/nope/archive/manifest.json')).status, 401);

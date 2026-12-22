@@ -50,7 +50,9 @@ https://<pages-origin>/api/v1/token/<token>/manifest.json
 
 Tokens minted in the admin UI expire 15 minutes after minting unless
 connected (first authenticated request) before then. Connecting activates
-the token permanently; revoke in the UI to cut it off. Tokens that expire
+the token permanently; revoke in the UI to cut it off. The combined
+manifest names itself after the token's username (for example, "Daniel's
+private addon" for user daniel) while the manifest id stays constant. Tokens that expire
 unconnected are deleted 10 minutes after they expire.
 
 Tokens live in KV (TOKENS_KV). The admin UI mints and revokes them;
@@ -64,7 +66,7 @@ the insertion point for it later.
 
 Password-gated root page with a top bar and a Generate/Manage sidebar.
 Generate mints a token and shows its single link once. Manage lists
-tokens (masked) with label, created date, source, and status
+tokens (masked) with username, created date, source, and status
 (pending / active / expired), plus revoke. Login uses the
 ADMIN_PASSWORD secret (constant-time check, 10/min login limiter,
 12 h HMAC session). With no ADMIN_PASSWORD set, login answers 503.
