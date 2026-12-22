@@ -8,16 +8,16 @@ Worker, no CORS configuration.
 
 From the repo root, logged in with wrangler (`npx wrangler login`):
 
-```bat
-deploy.bat
+```sh
+node scripts/deploy.mjs
 ```
 
-The interactive TUI (`scripts/deploy.mjs`) checks login, creates
+The interactive TUI checks login, creates
 `wrangler.toml` / `.dev.vars` from the committed `.example` templates if
 missing, creates or reuses the `TOKENS_KV` KV namespace, prompts for the
 Pages project name, admin password, and an optional first invite token,
-sets Pages secrets, and deploys. `deploy.bat --dry-run` rehearses the
-whole flow without changing anything.
+sets Pages secrets, and deploys. `node scripts/deploy.mjs --dry-run`
+rehearses the whole flow without changing anything.
 
 ## Manual
 

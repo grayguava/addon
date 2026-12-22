@@ -1,5 +1,7 @@
 node_modules/
 .wrangler/
+# Local deploy wrapper (the cross-platform entry point is scripts/deploy.mjs)
+deploy.bat
 # Local/prod secret files — never commit. Real secrets go through
 # `wrangler secret put`; .dev.vars holds local-only dummy values.
 .dev.vars*
