@@ -1,4 +1,4 @@
-# lossless-addon
+# Lossless add-on
 
 Invite-only Cloudflare Pages project serving verified lossless audio
 (FLAC) to Legato via the BitChord add-on protocol. One link per person:
@@ -23,5 +23,5 @@ npm test          :: offline test suite
 
 ## Licensing
 
-GPL-3.0 (see `LICENSE`, `NOTICE`). Not affiliated with Internet Archive,
+GPL-3.0 (see LICENSE and NOTICE). Not affiliated with Internet Archive,
 Musopen, Monochrome, BitChord, or Legato.
