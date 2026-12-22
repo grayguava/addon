@@ -8,7 +8,7 @@ const query = process.argv[3] || 'beethoven';
 if (!base || !token) { console.error('Set LOSSLESS_BASE and LOSSLESS_TOKEN'); process.exit(2); }
 const redact = s => String(s).split(token).join('<token>');
 async function get(path) {
-  const res = await fetch(`${base}/k/${token}${path}`);
+  const res = await fetch(`${base}/api/v1/token/${token}${path}`);
   const text = redact(await res.text());
   console.log(`GET ${redact(path)} -> ${res.status}`);
   console.log(text.slice(0, 2000));

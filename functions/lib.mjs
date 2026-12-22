@@ -16,25 +16,32 @@ class SourceError extends Error {
   constructor(message, status = 502, retryAfter = null) { super(message); this.status = status; this.retryAfter = retryAfter; }
 }
 const sources = {
-  archive: { id: 'org.lossless-invite.archive', name: 'Archive (invite)',
+  archive: { id: 'com.grayguava.losslessaddon.archive', name: 'Archive (invite)',
     description: 'FLAC recordings from Internet Archive. Catalogue includes live recordings and independent releases; it is not a substitute for a studio catalogue.' },
-  musopen: { id: 'org.lossless-invite.musopen', name: 'Musopen (invite)',
+  musopen: { id: 'com.grayguava.losslessaddon.musopen', name: 'Musopen (invite)',
     description: 'Musopen collection on Internet Archive: original classical FLAC recordings. Collection credits are preserved when performer metadata is absent.' },
-  monochrome: { id: 'org.lossless-invite.monochrome', name: 'Monochrome (invite)',
+  monochrome: { id: 'com.grayguava.losslessaddon.monochrome', name: 'Monochrome (invite)',
     description: 'Independent adapter for Monochrome public Track Streamer. Availability and quotas depend on that service.' },
+  all: { id: 'com.grayguava.losslessaddon', name: 'Invite-based lossless server',
+    description: 'All sources in one add-on: Internet Archive, Musopen, and Monochrome. Search aggregates every source; streams resolve from the recording ID.' },
 };
 function manifest(source) {
-  return { ...sources[source], version: '0.1.0', resources: ['search', 'stream'], allowDownloads: true,
-    checkValidLossless: false, settings: [{ key: 'quality', default: 'best', options: [
+  return { ...sources[source], version: '1.0.0', resources: ['search', 'stream'], allowDownloads: true,
+    checkValidLossless: false, settings: [{ key: 'quality', type: 'select', default: 'best', options: [
       { label: 'Best available (verified FLAC)', value: 'best' } ] }] };
 }
-/** /k/<token>/<source>/... — null for public paths. */
+/**
+ * Canonical: /api/v1/token/<token>/... Source is null for the combined
+ * single-link routes. Null for public paths. No legacy aliases: v1 is
+ * the only schema (no userbase yet, clean start).
+ */
 function parseRoute(pathname) {
   const parts = pathname.split('/').filter(Boolean);
-  if (parts[0] !== 'k' || parts.length < 3) return null;
-  return { token: parts[1], source: parts[2], rest: parts.slice(3) };
+  if (!(parts[0] === 'api' && parts[1] === 'v1' && parts[2] === 'token' && parts.length >= 4)) return null;
+  if (Object.hasOwn(sources, parts[4])) return { token: parts[3], source: parts[4], rest: parts.slice(5) };
+  return { token: parts[3], source: null, rest: parts.slice(4) };
 }
-function isPublic(pathname) { return pathname === '/' || pathname === '/health'; }
+function isPublic(pathname) { return pathname === '/' || pathname === '/api/v1/health'; }
 
 function opaque(value) {
   return btoa(String.fromCharCode(...encoder.encode(JSON.stringify(value)))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
@@ -206,7 +213,7 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
         album: text(t.albumTitle || t.releaseTitle || t.release?.title),
         // Track Streamer uses milliseconds. Legacy catalogues report seconds, even for long mixes.
         duration: duration > 10_000 ? duration / 1000 : duration,
-        artworkURL: text(t.artwork || t.cover), isrc: text(t.isrc), format: 'flac' }];
+        artworkURL: text(t.artwork || t.cover), isrc: text(t.isrc), format: 'flac', audioQuality: 'LOSSLESS' }];
     }).slice(0, 20);
   }
   async function archiveMetadata(id, signal) {
@@ -229,8 +236,7 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
       const haystack = normalize(`${title} ${album} ${artist} Musopen`);
       if (!terms.every(term => haystack.includes(term))) return [];
       return [{ id: opaque(['musopen', MUSOPEN_ITEM, f.name]), title, artist, album, duration,
-        artworkURL: `${ARCHIVE}/services/img/${MUSOPEN_ITEM}`, format: 'flac',
-        sourcePage: `${ARCHIVE}/details/${MUSOPEN_ITEM}` }];
+        artworkURL: `${ARCHIVE}/services/img/${MUSOPEN_ITEM}`, format: 'flac', audioQuality: 'LOSSLESS' }];
     }).slice(0, 40);
   }
   async function searchArchive(q) {
@@ -255,7 +261,7 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
         if (!title || !artist || !(duration > 0) || duration > 86400) return [];
         return [{ id: opaque(['archive', id, f.name]), title, artist, duration,
           album: text(data.metadata?.title), artworkURL: `${ARCHIVE}/services/img/${encodeURIComponent(id)}`,
-          format: 'flac', sourcePage: `${ARCHIVE}/details/${encodeURIComponent(id)}` }];
+          format: 'flac', audioQuality: 'LOSSLESS' }];
       });
     }));
     const tracks = results.flatMap(r => r.status === 'fulfilled' ? r.value : []);
@@ -281,14 +287,16 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
     const probed = await request(url, { media: true });
     if (probed.kind === 'unchecked') {
       return { url, codec: probed.codec, container: probed.container, format: probed.codec,
-        manifest: 'none', encrypted: false, verified: false,
+        manifest: 'none', encrypted: false,
         ...(catalogueDuration > 0 ? { durationMs: Math.round(catalogueDuration * 1000) } : {}) };
     }
     if (catalogueDuration > 0 &&
         Math.abs(probed.duration - catalogueDuration) > Math.max(5, probed.duration * 0.02)) {
       throw new SourceError('The source file duration does not match the catalogue');
     }
-    return { url, codec: 'flac', container: 'flac', format: 'flac', manifest: 'none', encrypted: false, verified: true,
+    const khz = probed.sampleRate >= 1000 ? `${Number((probed.sampleRate / 1000).toFixed(2))}` : `${probed.sampleRate}`;
+    return { url, codec: 'flac', container: 'flac', format: 'flac', manifest: 'none', encrypted: false,
+      quality: `Lossless · ${probed.bitDepth}-bit / ${khz} kHz`,
       sampleRate: probed.sampleRate, bitDepth: probed.bitDepth, channels: probed.channels,
       durationMs: Math.round(probed.duration * 1000) };
   }
@@ -298,10 +306,10 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
     const url = new URL(req.url);
     if (isPublic(url.pathname)) return json({ status: 'ok', service: 'lossless-addon' });
     const route = parseRoute(url.pathname);
-    if (!route || !Object.hasOwn(sources, route.source)) return json({ error: 'Not found' }, 404);
+    if (!route || (route.source && !Object.hasOwn(sources, route.source))) return json({ error: 'Not found' }, 404);
     const { source, rest } = route;
     try {
-      if (rest.join('/') === 'manifest.json') return json(manifest(source));
+      if (rest.join('/') === 'manifest.json') return json(manifest(source || 'all'));
       if (rest.join('/') === 'health') return json({ status: 'adapter-ready', source, upstreamVerified: false,
         note: 'Adapter availability only. Resolve a recording to check its lossless header.' });
       if ((url.searchParams.get('quality') || 'best').toLowerCase() !== 'best') return json({ error: 'Unsupported quality; choose best' }, 400);
@@ -309,12 +317,24 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
         const q = (url.searchParams.get('q') || '').trim();
         if (q.length > 200) return json({ error: 'Search is too long' }, 400);
         if (!q) return json({ tracks: [] });
-        const tracks = await memo(`${source}:search:${q}`, 60000,
-          () => source === 'monochrome' ? searchMono(q) : source === 'musopen' ? searchMusopen(q) : searchArchive(q));
+        const run = s => s === 'monochrome' ? searchMono(q) : s === 'musopen' ? searchMusopen(q) : searchArchive(q);
+        if (source) {
+          const tracks = await memo(`${source}:search:${q}`, 60000, () => run(source));
+          return json({ tracks });
+        }
+        const settled = await Promise.allSettled(['archive', 'musopen', 'monochrome'].map(s => memo(`${s}:search:${q}`, 60000, () => run(s))));
+        const tracks = settled.flatMap(r => r.status === 'fulfilled' ? r.value : []).slice(0, 60);
+        if (!tracks.length && settled.some(r => r.status === 'rejected')) throw settled.find(r => r.status === 'rejected').reason;
         return json({ tracks });
       }
       if (rest.length === 2 && rest[0] === 'stream') {
-        const stream = await memo(`${source}:stream:${rest[1]}`, 30000, () => resolve(source, rest[1]));
+        let streamSource = source;
+        if (!streamSource) {
+          const id = unpack(rest[1]);
+          streamSource = Array.isArray(id) ? id[0] : null;
+          if (!streamSource || streamSource === 'all' || !Object.hasOwn(sources, streamSource)) throw new SourceError('Invalid recording ID', 400);
+        }
+        const stream = await memo(`${streamSource}:stream:${rest[1]}`, 30000, () => resolve(streamSource, rest[1]));
         return json(stream);
       }
       return json({ error: 'Not found' }, 404);
@@ -339,11 +359,27 @@ export function withTokenAuth(handler) {
   return async (req, env = {}) => {
     if (req.method === 'OPTIONS') return handler(req, env);
     const { pathname } = new URL(req.url);
-    if (isPublic(pathname) || pathname.startsWith('/admin/')) return handler(req, env);
+    if (isPublic(pathname) || pathname.startsWith('/api/v1/admin/')) return handler(req, env);
     const route = parseRoute(pathname);
     let valid = !!route && Object.keys(secretTokens(env)).some(k => ctEqual(k, route.token));
     if (!valid && route && env.TOKENS_KV?.get) {
-      try { valid = !!(await env.TOKENS_KV.get(route.token)); } catch { valid = false; }
+      try {
+        const raw = await env.TOKENS_KV.get(route.token);
+        if (raw) {
+          valid = true;
+          let rec = null;
+          try { rec = JSON.parse(raw); } catch { rec = null; }
+          // Fresh links expire after 15 minutes unless connected first.
+          // The first authenticated request activates the token for good.
+          if (rec && rec.expiresAt && !rec.activatedAt) {
+            if (Date.parse(rec.expiresAt) < Date.now()) valid = false;
+            else {
+              rec.activatedAt = new Date().toISOString();
+              try { await env.TOKENS_KV.put(route.token, JSON.stringify(rec)); } catch { /* activation retries on the next request */ }
+            }
+          }
+        }
+      } catch { valid = false; }
     }
     if (!valid) return json({ error: 'Unauthorized' }, 401);
     return handler(req, env);
@@ -432,8 +468,9 @@ function corsFor(req, env) {
 const aj = (req, env, data, status = 200, headers = {}) => json(data, status, { ...corsFor(req, env), ...headers });
 export function withAdmin(handler) {
   return async (req, env = {}) => {
-    const url = new URL(req.url), p = url.pathname;
-    if (!p.startsWith('/admin/')) return handler(req, env);
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith('/api/v1/admin/')) return handler(req, env);
+    const p = url.pathname.slice(7); // strip "/api/v1", leaving "/admin/..."
     if (req.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: { ...cors, ...corsFor(req, env),
         'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' } });
@@ -471,16 +508,21 @@ export function withAdmin(handler) {
     if (req.method === 'GET') {
       const rows = [];
       for (const [token, label] of Object.entries(secretTokens(env)))
-        rows.push({ label: String(label), createdAt: null, fingerprint: fingerprint(token), source: 'secret' });
+        rows.push({ label: String(label), createdAt: null, fingerprint: fingerprint(token), source: 'secret', status: 'active' });
       if (env.TOKENS_KV?.list) {
         let cursor;
         do {
           const page = await env.TOKENS_KV.list(cursor ? { cursor } : {});
           for (const { name } of page.keys) {
             if (name.startsWith('id:') || name.startsWith('rl:')) continue;
-            let label = '', createdAt = null;
-            try { const v = JSON.parse(await env.TOKENS_KV.get(name) || '{}'); label = v.label || ''; createdAt = v.createdAt || null; } catch { /* keep blanks */ }
-            rows.push({ id: await sha256Hex(name), label, createdAt, fingerprint: fingerprint(name), source: 'kv' });
+            let label = '', createdAt = null, expiresAt = null, activatedAt = null;
+            try {
+              const v = JSON.parse(await env.TOKENS_KV.get(name) || '{}');
+              label = v.label || ''; createdAt = v.createdAt || null;
+              expiresAt = v.expiresAt || null; activatedAt = v.activatedAt || null;
+            } catch { /* keep blanks */ }
+            const status = activatedAt ? 'active' : (expiresAt && Date.parse(expiresAt) < Date.now() ? 'expired' : (expiresAt ? 'pending' : 'active'));
+            rows.push({ id: await sha256Hex(name), label, createdAt, expiresAt, activatedAt, status, fingerprint: fingerprint(name), source: 'kv' });
           }
           cursor = page.list_complete ? null : page.cursor;
         } while (cursor);
@@ -491,12 +533,15 @@ export function withAdmin(handler) {
       if (!env.TOKENS_KV?.put) return aj(req, env, { error: 'Token storage (KV) is not configured' }, 503);
       const body = await jsonBody(req);
       if (!body) return aj(req, env, { error: 'Invalid request' }, 400);
-      const label = String(body.label ?? '').trim().slice(0, 64) || 'unnamed';
+      const label = String(body.label ?? '').trim().slice(0, 64);
+      if (!label) return aj(req, env, { error: 'Label is required' }, 400);
       const bytes = new Uint8Array(32); crypto.getRandomValues(bytes);
       const token = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-      await env.TOKENS_KV.put(token, JSON.stringify({ label, createdAt: new Date().toISOString() }));
+      const createdAt = new Date();
+      const expiresAt = new Date(createdAt.getTime() + 15 * 60 * 1000).toISOString();
+      await env.TOKENS_KV.put(token, JSON.stringify({ label, createdAt: createdAt.toISOString(), expiresAt, activatedAt: null }));
       await env.TOKENS_KV.put(`id:${await sha256Hex(token)}`, token);
-      return aj(req, env, { token, label });
+      return aj(req, env, { token, label, expiresAt });
     }
     if (req.method === 'DELETE') {
       if (!env.TOKENS_KV?.delete) return aj(req, env, { error: 'Token storage (KV) is not configured' }, 503);

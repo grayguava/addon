@@ -3,7 +3,7 @@ import { createWorker } from './lib.mjs';
 const handler = createWorker();
 export async function onRequest(context) {
   const { pathname } = new URL(context.request.url);
-  if (pathname.startsWith('/k/') || pathname.startsWith('/admin/') || pathname === '/health') {
+  if (pathname.startsWith('/api/v1/')) {
     return handler(context.request, context.env);
   }
   return context.next();

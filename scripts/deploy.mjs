@@ -284,7 +284,7 @@ async function main() {
   else {
     const health = await (await fetch(`${adminOrigin}/health`)).json().catch(() => ({}));
     ok(`GET /health -> ${health.status || '?'}`);
-    const man = await fetch(`${adminOrigin}/k/nope/archive/manifest.json`);
+    const man = await fetch(`${adminOrigin}/api/v1/token/nope/archive/manifest.json`);
     if (man.status === 401) ok('GET manifest without token -> 401');
     else fail(`GET manifest without token -> ${man.status} (expected 401)`);
     const home = await fetch(`${adminOrigin}/`);
@@ -299,7 +299,7 @@ async function main() {
   if (firstToken) {
     rule();
     console.log(`\nYour first manifest link for ${firstLabel}:`);
-    console.log(`${adminOrigin}/k/${firstToken}/archive/manifest.json`);
+    console.log(`${adminOrigin}/api/v1/token/${firstToken}/manifest.json`);
   }
 }
 
