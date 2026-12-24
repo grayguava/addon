@@ -32,7 +32,7 @@ function oggFlacBytes() {
 const opaqueId = v => Buffer.from(JSON.stringify(v)).toString('base64url');
 
 // fetcher keyed by upstream URL; `media` bytes/status configurable per test
-function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength = '200', metingLocation = 'https://p1.music.126.net/song.flac' } = {}) {
+function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength = '200', metingLocation = 'https://p1.music.126.net/song.flac', commonsBusy = false } = {}) {
   const calls = [];
   const fetcher = async url => {
     calls.push(String(url));
@@ -53,6 +53,14 @@ function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength =
     if (u.includes('api.qijieya.cn/meting'))
       return new Response(null, { status: 302, headers: { Location: metingLocation } });
     if (u.includes('music.126.net')) return new Response(media, { status: 200 });
+    if (u.includes('commons.wikimedia.org/w/api.php')) {
+      if (u.includes('generator=search') && commonsBusy)
+        return Response.json({ error: { code: 'cirrussearch-too-busy-error' } });
+      return Response.json({ query: { pages: [{ pageid: 111, title: 'File:Folk Song.flac',
+        imageinfo: [{ url: 'https://upload.wikimedia.org/folk.flac', mime: 'audio/flac', duration: 200,
+          extmetadata: { Artist: { value: '<a href="#">Wiki Artist</a>' } } }] }] } });
+    }
+    if (u.includes('upload.wikimedia.org')) return new Response(media, { status: 200 });
     if (u.includes('tracks.monochrome.st/track/') || u.includes('archive.org/download/')) {
       if (mediaStatus === 429) return new Response('slow down', { status: 429, headers: { 'Retry-After': '30' } });
       return new Response(media, { status: mediaStatus });
@@ -339,7 +347,7 @@ test('combined single link: manifest, aggregated search, stream resolves by id s
   const legacyMan = await (await fetchFn(new Request('https://w.test/api/v1/token/legacy-tok/manifest.json'), { TOKENS_KV: legacyKv })).json();
   assert.equal(legacyMan.name, "Legacy's private addon");
   const search = await (await call(fetchFn, '/api/v1/token/tok-valid-123/search?q=song')).json();
-  assert.equal(search.tracks.length, 3); // archive + monochrome + netease fixtures; musopen has no "song"
+  assert.equal(search.tracks.length, 4); // archive + monochrome + netease + wikimedia fixtures; musopen has no "song"
   const arcId = opaqueId(['archive', 'item1', '01 Song.flac']);
   const stream = await call(fetchFn, `/api/v1/token/tok-valid-123/stream/${arcId}`);
   assert.equal(stream.status, 200);
@@ -477,6 +485,20 @@ test('netease search + stream via Meting redirect, evil redirect host rejected',
   const evilFetch = createWorker({ fetcher: mockFetcher({ metingLocation: 'https://evil.example/x.flac' }) });
   const evilSearch = await (await call(evilFetch, '/api/v1/token/tok-valid-123/netease/search?q=ne')).json();
   assert.equal((await call(evilFetch, `/api/v1/token/tok-valid-123/netease/stream/${evilSearch.tracks[0].id}`)).status, 502);
+});
+
+test('wikimedia search + stream, cirrus-busy falls back to prefixsearch', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const search = await (await call(fetchFn, '/api/v1/token/tok-valid-123/wikimedia/search?q=folk')).json();
+  assert.equal(search.tracks.length, 1);
+  assert.equal(search.tracks[0].artist, 'Wiki Artist');
+  const stream = await (await call(fetchFn, `/api/v1/token/tok-valid-123/wikimedia/stream/${search.tracks[0].id}`)).json();
+  assert.equal(stream.url, 'https://upload.wikimedia.org/folk.flac');
+  assert.equal(stream.codec, 'flac');
+
+  const busyFetch = createWorker({ fetcher: mockFetcher({ commonsBusy: true }) });
+  const busySearch = await (await call(busyFetch, '/api/v1/token/tok-valid-123/wikimedia/search?q=folk')).json();
+  assert.equal(busySearch.tracks.length, 1);
 });
 
 test('responses carry JSON content type and no-store', async () => {

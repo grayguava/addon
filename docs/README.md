@@ -29,7 +29,8 @@ All API routes live under /api/v1. There are no legacy aliases.
 Sources: archive (Internet Archive FLAC), musopen (curated classical
 collection on the Archive), monochrome (Monochrome Track Streamer),
 netease (NetEase catalogue via public Meting resolution; availability
-and original resolution vary by recording, header check still applies).
+and original resolution vary by recording, header check still applies),
+wikimedia (Wikimedia Commons lossless audio files).
 Note: as of writing, Monochrome's track endpoint requires a session
 (SESSION_REQUIRED), so monochrome stream resolution surfaces upstream
 502s while search still works. Availability depends on the upstream.
