@@ -11,6 +11,7 @@ export function createRemoteAddonSource(ctx, { sourceName, manifest, defaultBase
   return {
     manifest,
     async search(q, _quality, env) {
+      if (!baseOf(env)) return [];
       const data = await ctx.request(`${baseOf(env)}/search?q=${encodeURIComponent(q)}&quality=LOSSLESS`);
       const items = Array.isArray(data?.tracks) ? data.tracks : Array.isArray(data) ? data : [];
       return items.flatMap(raw => {
@@ -27,6 +28,7 @@ export function createRemoteAddonSource(ctx, { sourceName, manifest, defaultBase
       }).slice(0, 20);
     },
     async resolveTarget(id, env) {
+      if (!baseOf(env)) throw new SourceError('FLAC recording not found', 404);
       if (id.length !== 2 || typeof id[1] !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(id[1])) {
         throw new SourceError('Invalid recording ID', 400);
       }

@@ -8,10 +8,10 @@ import { createQobuzDlSource } from './qobuzdl.mjs';
 import { createRemoteAddonSource } from './remote.mjs';
 import { createWikimediaSource } from './wikimedia.mjs';
 
-export const SOURCE_NAMES = ['archive', 'musopen', 'monochrome', 'netease', 'wikimedia', 'qobuzdl', 'deezer', 'eljohnzc', 'instable', 'lastbabe'];
+export const SOURCE_NAMES = ['archive', 'musopen', 'monochrome', 'netease', 'wikimedia', 'qobuzdl', 'deezer', 'eljohnzc', 'instable', 'lastbabe', 'echo'];
 export const COMBINED_MANIFEST = {
   id: 'com.grayguava.losslessaddon', name: 'Invite-based lossless server',
-  description: 'All sources in one add-on: Internet Archive, Musopen, Monochrome, NetEase, Wikimedia Commons, Qobuz-DL, Deezer, Eljohnzc, Instable, and LastBabe. Search aggregates every source; streams resolve from the recording ID.',
+  description: 'All sources in one add-on: Internet Archive, Musopen, Monochrome, NetEase, Wikimedia Commons, Qobuz-DL, Deezer, Eljohnzc, Instable, LastBabe, and Echo (when configured). Search aggregates every source; streams resolve from the recording ID.',
 };
 
 /**
@@ -40,6 +40,15 @@ export function createSources(ctx) {
     }),
     instable: createInstableSource(ctx),
     lastbabe: createLastBabeSource(ctx),
+    // Nested Echo Music lossless-extension instance. Disabled (empty
+    // results) until ECHO_BASE_URL points at a deployed instance; that
+    // instance brings its own provider racing and stream relay.
+    echo: createRemoteAddonSource(ctx, {
+      sourceName: 'echo',
+      manifest: { id: 'com.grayguava.losslessaddon.echo', name: 'Echo (invite)',
+        description: 'An Echo Music lossless extension instance configured via ECHO_BASE_URL. Header verification still applies here.' },
+      defaultBase: '', envKey: 'ECHO_BASE_URL',
+    }),
   };
 }
 

@@ -32,8 +32,9 @@ netease (NetEase catalogue via public Meting resolution; availability
 and original resolution vary by recording, header check still applies),
 wikimedia (Wikimedia Commons lossless audio files), qobuzdl (Qobuz
 catalogue via the public Qobuz-DL resolver), deezer and eljohnzc (remote
-add-ons), instable (Instable resolver), and lastbabe (LastBabe resolver,
-session URL minted per isolate). The gray resolver sources depend on
+add-ons), instable (Instable resolver), lastbabe (LastBabe resolver,
+session URL minted per isolate), and echo (a nested Echo Music lossless
+extension instance, only active when ECHO_BASE_URL is set). The gray resolver sources depend on
 public instances that can go offline without notice; base URLs are
 overridable via wrangler vars, and combined search skips sources that
 keep failing.

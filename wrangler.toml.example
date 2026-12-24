@@ -15,6 +15,8 @@ DEEZER_BASE_URL = "https://dzr.tabs-vs-spaces.wtf"
 ELJOHNZC_BASE_URL = "https://eljohnzc-addon.de.deplexo.com/4433c7caff7fd070309e"
 INSTABLE_BASE_URL = "https://instable.arcod.xyz"
 LASTBABE_BASE_URL = "https://lastbabe.velixir.run"
+# Nested Echo lossless-extension instance; unset means the echo source is disabled.
+# ECHO_BASE_URL = "https://your-echo-instance.example"
 
 # Invite tokens minted from the admin UI. The namespace id is NOT a secret;
 # replace this placeholder after `wrangler kv namespace create TOKENS_KV`.

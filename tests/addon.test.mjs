@@ -85,6 +85,11 @@ function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength =
       return Response.json({ tracks: [{ trackId: 'lb1', title: 'Lb Song', artist: 'Lb Artist', album: 'Lb Album', duration: 200, artworkURL: 'https://img/lb.jpg' }] });
     if (u.includes('lastbabe.velixir.run/e/tok123/stream/'))
       return Response.json({ url: 'https://cdn.lastbabe.example/lb.flac', format: 'flac' });
+    if (u.includes('echo.example/search'))
+      return Response.json({ tracks: [{ id: 'ec1', title: 'Echo Song', artist: 'Echo Artist', album: 'Echo Album', duration: 200, artworkURL: 'https://img/ec.jpg' }] });
+    if (u.includes('echo.example/stream/'))
+      return Response.json({ url: 'https://echo.example/f.flac', format: 'flac' });
+    if (u.includes('echo.example/f.flac')) return new Response(media, { status: 200 });
     if (u.includes('cdn.') && u.includes('.example/')) return new Response(media, { status: 200 });
     if (u.includes('tracks.monochrome.st/track/') || u.includes('archive.org/download/')) {
       if (mediaStatus === 429) return new Response('slow down', { status: 429, headers: { 'Retry-After': '30' } });
@@ -542,6 +547,19 @@ test('qobuzdl, deezer, eljohnzc, instable, lastbabe round-trips', async () => {
     assert.equal(stream.url, expectedUrl, src);
     assert.equal(stream.codec, 'flac', src);
   }
+});
+
+test('echo source: disabled without ECHO_BASE_URL, round-trips when configured', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const off = await (await call(fetchFn, '/api/v1/token/tok-valid-123/echo/search?q=kind')).json();
+  assert.deepEqual(off, { tracks: [] });
+  const env = { ...makeEnv(), ECHO_BASE_URL: 'https://echo.example' };
+  const configuredFetch = createWorker({ fetcher: mockFetcher() }); // fresh isolate: env is per-deployment
+  const search = await (await call(configuredFetch, '/api/v1/token/tok-valid-123/echo/search?q=kind', env)).json();
+  assert.equal(search.tracks.length, 1);
+  const stream = await (await call(configuredFetch, `/api/v1/token/tok-valid-123/echo/stream/${search.tracks[0].id}`, env)).json();
+  assert.equal(stream.url, 'https://echo.example/f.flac');
+  assert.equal(stream.codec, 'flac');
 });
 
 test('responses carry JSON content type and no-store', async () => {
