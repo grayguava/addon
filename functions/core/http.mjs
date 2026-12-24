@@ -33,13 +33,14 @@ async function readBounded(response, limit, prefix = false) {
  */
 export function createUpstreamClient({ fetcher = fetch, now = Date.now } = {}) {
   const cooldown = new Map();
-  async function request(url, { media = false, signal } = {}) {
+  async function fetchChecked(url, { media = false, signal = null, manual = false } = {}) {
     const host = new URL(url).host;
     const wait = Math.ceil(((cooldown.get(host) || 0) - now()) / 1000);
     if (wait > 0) throw new SourceError('Source rate limit: please retry later', 429, wait);
     const deadline = AbortSignal.timeout(6000);
     try {
       const r = await fetcher(url, { signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+        redirect: manual ? 'manual' : 'follow',
         headers: { 'User-Agent': UA, Accept: media ? 'audio/flac, application/octet-stream' : 'application/json',
           ...(media ? { Range: `bytes=0-${MAX_HEADER - 1}` } : {}) } });
       if (r.status === 429) {
@@ -49,21 +50,46 @@ export function createUpstreamClient({ fetcher = fetch, now = Date.now } = {}) {
         cooldown.set(host, now() + retry * 1000); await r.body?.cancel();
         throw new SourceError('Source rate limit: please retry later', 429, retry);
       }
+      if (manual && r.status >= 300 && r.status < 400) return r;
       if (![200, 206].includes(r.status)) {
         await r.body?.cancel();
         const message = r.status === 401 || r.status === 403 ? 'Source refused access' : 'Source request failed';
         throw new SourceError(`${message} (HTTP ${r.status})`, r.status === 404 ? 404 : 502);
       }
-      if (media && r.status === 206 && !/^bytes 0-\d+\/\d+$/.test(r.headers.get('Content-Range') || '')) {
-        await r.body?.cancel(); throw new SourceError('The source returned an invalid byte range');
-      }
-      const bytes = await readBounded(r, media ? MAX_HEADER : MAX_JSON, media);
-      if (media) return bytes;
-      try { return JSON.parse(decoder.decode(bytes)); } catch { throw new SourceError('The source returned invalid JSON'); }
+      return r;
     } catch (e) {
       if (e instanceof SourceError) throw e;
       throw new SourceError(signal?.aborted || deadline.aborted ? 'Source request timed out' : 'Source network request failed');
     }
   }
-  return { request };
+  async function request(url, { media = false, signal } = {}) {
+    const r = await fetchChecked(url, { media, signal });
+    if (media && r.status === 206 && !/^bytes 0-\d+\/\d+$/.test(r.headers.get('Content-Range') || '')) {
+      await r.body?.cancel(); throw new SourceError('The source returned an invalid byte range');
+    }
+    const bytes = await readBounded(r, media ? MAX_HEADER : MAX_JSON, media);
+    if (media) return bytes;
+    try { return JSON.parse(decoder.decode(bytes)); } catch { throw new SourceError('The source returned invalid JSON'); }
+  }
+  /**
+   * Follow at most 3 redirects manually, running validate(url) on every
+   * hop (it throws on a disallowed host). Returns the validated final URL.
+   */
+  async function resolveLink(url, validate) {
+    let current = url;
+    for (let hop = 0; hop < 3; hop++) {
+      const r = await fetchChecked(current, { manual: true });
+      if (!(r.status >= 300 && r.status < 400)) {
+        await r.body?.cancel();
+        if (hop > 0) return current; // already-validated target answered; done
+        throw new SourceError('The source did not return an available audio link', 404);
+      }
+      const location = r.headers.get('Location');
+      await r.body?.cancel();
+      if (!location) throw new SourceError('The source returned an empty audio link');
+      current = validate(new URL(location, current).toString());
+    }
+    throw new SourceError('The source returned too many redirects');
+  }
+  return { request, resolveLink };
 }

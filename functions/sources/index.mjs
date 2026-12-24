@@ -1,11 +1,12 @@
 import { createArchiveSource } from './archive.mjs';
 import { createMusopenSource } from './musopen.mjs';
 import { createMonochromeSource } from './monochrome.mjs';
+import { createNeteaseSource } from './netease.mjs';
 
-export const SOURCE_NAMES = ['archive', 'musopen', 'monochrome'];
+export const SOURCE_NAMES = ['archive', 'musopen', 'monochrome', 'netease'];
 export const COMBINED_MANIFEST = {
   id: 'com.grayguava.losslessaddon', name: 'Invite-based lossless server',
-  description: 'All sources in one add-on: Internet Archive, Musopen, and Monochrome. Search aggregates every source; streams resolve from the recording ID.',
+  description: 'All sources in one add-on: Internet Archive, Musopen, Monochrome, and NetEase. Search aggregates every source; streams resolve from the recording ID.',
 };
 
 /**
@@ -17,6 +18,7 @@ export function createSources(ctx) {
     archive: createArchiveSource(ctx),
     musopen: createMusopenSource(ctx),
     monochrome: createMonochromeSource(ctx),
+    netease: createNeteaseSource(ctx),
   };
 }
 

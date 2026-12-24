@@ -17,7 +17,7 @@ function manifestFor(sources, name, displayName) {
 export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
   const client = createUpstreamClient({ fetcher, now });
   const memo = createMemo(now);
-  const ctx = { request: client.request, memo, encode: (src, ...parts) => opaque([src, ...parts]) };
+  const ctx = { request: client.request, resolveLink: client.resolveLink, memo, encode: (src, ...parts) => opaque([src, ...parts]) };
   const sources = createSources(ctx);
   const resolve = createResolver(ctx, sources);
   return async (req, env = {}) => {

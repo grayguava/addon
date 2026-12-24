@@ -32,7 +32,7 @@ function oggFlacBytes() {
 const opaqueId = v => Buffer.from(JSON.stringify(v)).toString('base64url');
 
 // fetcher keyed by upstream URL; `media` bytes/status configurable per test
-function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength = '200' } = {}) {
+function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength = '200', metingLocation = 'https://p1.music.126.net/song.flac' } = {}) {
   const calls = [];
   const fetcher = async url => {
     calls.push(String(url));
@@ -48,6 +48,11 @@ function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength =
     if (u.includes('tracks.monochrome.st/search'))
       return Response.json({ tracks: [{ trackId: 'mono1', title: 'Mono Song', artistNames: ['Mono Artist'],
         albumTitle: 'Mono Album', duration: 200000, playable: true }] });
+    if (u.includes('music.163.com/api/cloudsearch'))
+      return Response.json({ code: 200, result: { songs: [{ id: 12345, name: 'Ne Song', ar: [{ name: 'Ne Artist' }], dt: 200000, al: { name: 'Ne Album', picUrl: 'http://p1.music.126.net/art.jpg' } }] } });
+    if (u.includes('api.qijieya.cn/meting'))
+      return new Response(null, { status: 302, headers: { Location: metingLocation } });
+    if (u.includes('music.126.net')) return new Response(media, { status: 200 });
     if (u.includes('tracks.monochrome.st/track/') || u.includes('archive.org/download/')) {
       if (mediaStatus === 429) return new Response('slow down', { status: 429, headers: { 'Retry-After': '30' } });
       return new Response(media, { status: mediaStatus });
@@ -334,7 +339,7 @@ test('combined single link: manifest, aggregated search, stream resolves by id s
   const legacyMan = await (await fetchFn(new Request('https://w.test/api/v1/token/legacy-tok/manifest.json'), { TOKENS_KV: legacyKv })).json();
   assert.equal(legacyMan.name, "Legacy's private addon");
   const search = await (await call(fetchFn, '/api/v1/token/tok-valid-123/search?q=song')).json();
-  assert.equal(search.tracks.length, 2); // archive + monochrome fixtures; musopen has no "song"
+  assert.equal(search.tracks.length, 3); // archive + monochrome + netease fixtures; musopen has no "song"
   const arcId = opaqueId(['archive', 'item1', '01 Song.flac']);
   const stream = await call(fetchFn, `/api/v1/token/tok-valid-123/stream/${arcId}`);
   assert.equal(stream.status, 200);
@@ -455,6 +460,23 @@ test('v1 canonical paths: /api/v1/token/... and /api/v1/admin/...', async () => 
   assert.deepEqual(await (await call(fetchFn, '/api/v1/admin/api/me', adminEnv(new MockKV()))).json(),
     { configured: true, authed: false });
   assert.equal((await call(fetchFn, '/api/v1/health')).status, 200);
+});
+
+test('netease search + stream via Meting redirect, evil redirect host rejected', async () => {
+  const fetchFn = createWorker({ fetcher: mockFetcher() });
+  const search = await (await call(fetchFn, '/api/v1/token/tok-valid-123/netease/search?q=ne')).json();
+  assert.equal(search.tracks.length, 1);
+  assert.equal(search.tracks[0].duration, 200);
+  assert.equal(search.tracks[0].artworkURL, 'https://p1.music.126.net/art.jpg');
+  const stream = await (await call(fetchFn, `/api/v1/token/tok-valid-123/netease/stream/${search.tracks[0].id}`)).json();
+  assert.equal(stream.url, 'https://p1.music.126.net/song.flac');
+  assert.equal(stream.codec, 'flac');
+  const man = await (await call(fetchFn, '/api/v1/token/tok-valid-123/netease/manifest.json')).json();
+  assert.equal(man.id, 'com.grayguava.losslessaddon.netease');
+
+  const evilFetch = createWorker({ fetcher: mockFetcher({ metingLocation: 'https://evil.example/x.flac' }) });
+  const evilSearch = await (await call(evilFetch, '/api/v1/token/tok-valid-123/netease/search?q=ne')).json();
+  assert.equal((await call(evilFetch, `/api/v1/token/tok-valid-123/netease/stream/${evilSearch.tracks[0].id}`)).status, 502);
 });
 
 test('responses carry JSON content type and no-store', async () => {
