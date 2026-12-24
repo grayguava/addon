@@ -90,6 +90,20 @@ function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength =
     if (u.includes('echo.example/stream/'))
       return Response.json({ url: 'https://echo.example/f.flac', format: 'flac' });
     if (u.includes('echo.example/f.flac')) return new Response(media, { status: 200 });
+    if (u.includes('search.kuwo.cn/r.s'))
+      return Response.json({ abslist: [{ DC_TARGETID: 'dc123', MUSICRID: 'MUSIC_456', SONGNAME: 'Kw Song', ARTIST: 'Kw Artist', ALBUM: 'Kw Album', DURATION: 200, FORMATS: 'FLAC', web_albumpic_short: 'https://img2.kuwo.cn/star/albumcover/120/abc.jpg' }] });
+    if (u.includes('yy.kxwa.top/lx/api/')) {
+      if (u.includes('source=kw')) return Response.json({ code: 200, url: 'https://sycdn.kuwo.cn/kw.flac' });
+      return Response.json({ code: 200, url: 'https://cdn.kugou.example/kg.flac', format: 'flac' });
+    }
+    if (u.includes('sycdn.kuwo.cn')) return new Response(media, { status: 200 });
+    if (u.includes('mobiles.kugou.com/api/v3/search/song'))
+      return Response.json({ status: 1, data: { info: [{ hash: 'aabbccddeeff00112233aabbcc', sqhash: 'ffeeddccbbaa00112233ffee', songname: 'Kg Song', singername: 'Kg Artist', album_name: 'Kg Album', duration: 200, sqfilesize: 123456, album_id: '11', album_audio_id: '22', trans_param: { union_cover: 'http://img.kugou.com/cover.jpg' } }] } });
+    if (u.includes('music-api.gdstudio.xyz/api.php')) {
+      if (u.includes('types=url')) return Response.json({ url: 'https://cdn.joox.com/jx.flac' });
+      return Response.json([{ id: 'joox1', name: 'Jx Song', artist: ['Jx Artist'], album: 'Jx Album', play_duration: 200 }]);
+    }
+    if (u.includes('cdn.joox.com')) return new Response(media, { status: 200 });
     if (u.includes('cdn.') && u.includes('.example/')) return new Response(media, { status: 200 });
     if (u.includes('tracks.monochrome.st/track/') || u.includes('archive.org/download/')) {
       if (mediaStatus === 429) return new Response('slow down', { status: 429, headers: { 'Retry-After': '30' } });
@@ -377,7 +391,7 @@ test('combined single link: manifest, aggregated search, stream resolves by id s
   const legacyMan = await (await fetchFn(new Request('https://w.test/api/v1/token/legacy-tok/manifest.json'), { TOKENS_KV: legacyKv })).json();
   assert.equal(legacyMan.name, "Legacy's private addon");
   const search = await (await call(fetchFn, '/api/v1/token/tok-valid-123/search?q=song')).json();
-  assert.equal(search.tracks.length, 9); // all fixtures except musopen (no "song" match)
+  assert.equal(search.tracks.length, 12); // all fixtures except musopen (no "song" match) and unconfigured echo
   const arcId = opaqueId(['archive', 'item1', '01 Song.flac']);
   const stream = await call(fetchFn, `/api/v1/token/tok-valid-123/stream/${arcId}`);
   assert.equal(stream.status, 200);
@@ -560,6 +574,22 @@ test('echo source: disabled without ECHO_BASE_URL, round-trips when configured',
   const stream = await (await call(configuredFetch, `/api/v1/token/tok-valid-123/echo/stream/${search.tracks[0].id}`, env)).json();
   assert.equal(stream.url, 'https://echo.example/f.flac');
   assert.equal(stream.codec, 'flac');
+});
+
+test('kuwo, kugou, joox round-trips', async () => {
+  const cases = [
+    ['kuwo', 'https://sycdn.kuwo.cn/kw.flac'],
+    ['kugou', 'https://cdn.kugou.example/kg.flac'],
+    ['joox', 'https://cdn.joox.com/jx.flac'],
+  ];
+  for (const [src, expectedUrl] of cases) {
+    const fetchFn = createWorker({ fetcher: mockFetcher() });
+    const search = await (await call(fetchFn, `/api/v1/token/tok-valid-123/${src}/search?q=kind`)).json();
+    assert.equal(search.tracks.length, 1, src);
+    const stream = await (await call(fetchFn, `/api/v1/token/tok-valid-123/${src}/stream/${search.tracks[0].id}`)).json();
+    assert.equal(stream.url, expectedUrl, src);
+    assert.equal(stream.codec, 'flac', src);
+  }
 });
 
 test('responses carry JSON content type and no-store', async () => {

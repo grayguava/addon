@@ -1,5 +1,8 @@
 import { createArchiveSource } from './archive.mjs';
 import { createInstableSource } from './instable.mjs';
+import { createJooxSource } from './joox.mjs';
+import { createKugouSource } from './kugou.mjs';
+import { createKuwoSource } from './kuwo.mjs';
 import { createLastBabeSource } from './lastbabe.mjs';
 import { createMusopenSource } from './musopen.mjs';
 import { createMonochromeSource } from './monochrome.mjs';
@@ -8,10 +11,10 @@ import { createQobuzDlSource } from './qobuzdl.mjs';
 import { createRemoteAddonSource } from './remote.mjs';
 import { createWikimediaSource } from './wikimedia.mjs';
 
-export const SOURCE_NAMES = ['archive', 'musopen', 'monochrome', 'netease', 'wikimedia', 'qobuzdl', 'deezer', 'eljohnzc', 'instable', 'lastbabe', 'echo'];
+export const SOURCE_NAMES = ['archive', 'musopen', 'monochrome', 'netease', 'wikimedia', 'qobuzdl', 'deezer', 'eljohnzc', 'instable', 'lastbabe', 'kuwo', 'kugou', 'joox', 'echo'];
 export const COMBINED_MANIFEST = {
   id: 'com.grayguava.losslessaddon', name: 'Invite-based lossless server',
-  description: 'All sources in one add-on: Internet Archive, Musopen, Monochrome, NetEase, Wikimedia Commons, Qobuz-DL, Deezer, Eljohnzc, Instable, LastBabe, and Echo (when configured). Search aggregates every source; streams resolve from the recording ID.',
+  description: 'All sources in one add-on: Internet Archive, Musopen, Monochrome, NetEase, Wikimedia Commons, Qobuz-DL, Deezer, Eljohnzc, Instable, LastBabe, Kuwo, Kugou, JOOX, and Echo (when configured). Search aggregates every source; streams resolve from the recording ID.',
 };
 
 /**
@@ -40,6 +43,9 @@ export function createSources(ctx) {
     }),
     instable: createInstableSource(ctx),
     lastbabe: createLastBabeSource(ctx),
+    kuwo: createKuwoSource(ctx),
+    kugou: createKugouSource(ctx),
+    joox: createJooxSource(ctx),
     // Nested Echo Music lossless-extension instance. Disabled (empty
     // results) until ECHO_BASE_URL points at a deployed instance; that
     // instance brings its own provider racing and stream relay.

@@ -62,13 +62,14 @@ export function createUpstreamClient({ fetcher = fetch, now = Date.now } = {}) {
       throw new SourceError(signal?.aborted || deadline.aborted ? 'Source request timed out' : 'Source network request failed');
     }
   }
-  async function request(url, { media = false, signal, method, body, headers, timeoutMs } = {}) {
+  async function request(url, { media = false, signal, method, body, headers, timeoutMs, rawText = false } = {}) {
     const r = await fetchChecked(url, { media, signal, method, body, headers, timeoutMs });
     if (media && r.status === 206 && !/^bytes 0-\d+\/\d+$/.test(r.headers.get('Content-Range') || '')) {
       await r.body?.cancel(); throw new SourceError('The source returned an invalid byte range');
     }
     const bytes = await readBounded(r, media ? MAX_HEADER : MAX_JSON, media);
     if (media) return bytes;
+    if (rawText) return decoder.decode(bytes);
     try { return JSON.parse(decoder.decode(bytes)); } catch { throw new SourceError('The source returned invalid JSON'); }
   }
   /**
