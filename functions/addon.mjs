@@ -20,6 +20,22 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
   const ctx = { request: client.request, resolveLink: client.resolveLink, memo, encode: (src, ...parts) => opaque([src, ...parts]) };
   const sources = createSources(ctx);
   const resolve = createResolver(ctx, sources);
+  // Combined search skips sources that keep failing (public resolvers die
+  // often); per-source routes always try. Backoff doubles per failure, cap 5 min.
+  const failures = new Map();
+  async function searchGuarded(s, q, quality, env) {
+    const st = failures.get(s);
+    if (st && st.until > Date.now()) return [];
+    try {
+      const rows = await memo(`${s}:search:${quality}:${q}`, 60000, () => sources[s].search(q, quality, env));
+      failures.delete(s);
+      return rows;
+    } catch (e) {
+      const count = (st?.count || 0) + 1;
+      failures.set(s, { count, until: Date.now() + Math.min(300000, 30000 * count) });
+      throw e;
+    }
+  }
   return async (req, env = {}) => {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (req.method !== 'GET') return json({ error: 'Method not allowed' }, 405, { Allow: 'GET, OPTIONS' });
@@ -50,10 +66,10 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
         if (q.length > 200) return json({ error: 'Search is too long' }, 400);
         if (!q) return json({ tracks: [] });
         if (source) {
-          const tracks = await memo(`${source}:search:${quality}:${q}`, 60000, () => sources[source].search(q, quality));
+          const tracks = await memo(`${source}:search:${quality}:${q}`, 60000, () => sources[source].search(q, quality, env));
           return json({ tracks });
         }
-        const settled = await Promise.allSettled(SOURCE_NAMES.map(s => memo(`${s}:search:${quality}:${q}`, 60000, () => sources[s].search(q, quality))));
+        const settled = await Promise.allSettled(SOURCE_NAMES.map(s => searchGuarded(s, q, quality, env)));
         const tracks = settled.flatMap(r => r.status === 'fulfilled' ? r.value : []).slice(0, 60);
         if (!tracks.length && settled.some(r => r.status === 'rejected')) throw settled.find(r => r.status === 'rejected').reason;
         return json({ tracks });
@@ -65,7 +81,7 @@ export function createAddon({ fetcher = fetch, now = Date.now } = {}) {
           streamSource = Array.isArray(id) ? id[0] : null;
           if (!streamSource || !Object.hasOwn(sources, streamSource)) throw new SourceError('Invalid recording ID', 400);
         }
-        const stream = await memo(`${streamSource}:stream:${quality}:${rest[1]}`, 30000, () => resolve(streamSource, rest[1], quality));
+        const stream = await memo(`${streamSource}:stream:${quality}:${rest[1]}`, 30000, () => resolve(streamSource, rest[1], quality, env));
         return json(stream);
       }
       return json({ error: 'Not found' }, 404);

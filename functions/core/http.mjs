@@ -33,16 +33,16 @@ async function readBounded(response, limit, prefix = false) {
  */
 export function createUpstreamClient({ fetcher = fetch, now = Date.now } = {}) {
   const cooldown = new Map();
-  async function fetchChecked(url, { media = false, signal = null, manual = false, timeoutMs = 6000 } = {}) {
+  async function fetchChecked(url, { media = false, signal = null, manual = false, timeoutMs = 6000, method = 'GET', body = null, headers = {} } = {}) {
     const host = new URL(url).host;
     const wait = Math.ceil(((cooldown.get(host) || 0) - now()) / 1000);
     if (wait > 0) throw new SourceError('Source rate limit: please retry later', 429, wait);
     const deadline = AbortSignal.timeout(timeoutMs);
     try {
       const r = await fetcher(url, { signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-        redirect: manual ? 'manual' : 'follow',
+        redirect: manual ? 'manual' : 'follow', method, ...(body !== null ? { body } : {}),
         headers: { 'User-Agent': UA, Accept: media ? 'audio/flac, application/octet-stream' : 'application/json',
-          ...(media ? { Range: `bytes=0-${MAX_HEADER - 1}` } : {}) } });
+          ...(media ? { Range: `bytes=0-${MAX_HEADER - 1}` } : {}), ...headers } });
       if (r.status === 429) {
         const raw = r.headers.get('Retry-After');
         const numeric = raw && /^\d+$/.test(raw) ? Number(raw) : (Date.parse(raw || '') - now()) / 1000;
@@ -62,8 +62,8 @@ export function createUpstreamClient({ fetcher = fetch, now = Date.now } = {}) {
       throw new SourceError(signal?.aborted || deadline.aborted ? 'Source request timed out' : 'Source network request failed');
     }
   }
-  async function request(url, { media = false, signal } = {}) {
-    const r = await fetchChecked(url, { media, signal });
+  async function request(url, { media = false, signal, method, body, headers, timeoutMs } = {}) {
+    const r = await fetchChecked(url, { media, signal, method, body, headers, timeoutMs });
     if (media && r.status === 206 && !/^bytes 0-\d+\/\d+$/.test(r.headers.get('Content-Range') || '')) {
       await r.body?.cancel(); throw new SourceError('The source returned an invalid byte range');
     }

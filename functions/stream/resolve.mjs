@@ -8,10 +8,10 @@ import { classifyHeader } from './verify.mjs';
  * Unchecked containers claim no measured metadata.
  */
 export function createResolver(ctx, sources) {
-  return async function resolve(sourceName, token, quality = 'lossless') {
+  return async function resolve(sourceName, token, quality = 'lossless', env) {
     const id = unpack(token);
     if (!Array.isArray(id) || id[0] !== sourceName) throw new SourceError('Invalid recording ID', 400);
-    const { url, catalogueDuration } = await sources[sourceName].resolveTarget(id);
+    const { url, catalogueDuration } = await sources[sourceName].resolveTarget(id, env);
     const probed = classifyHeader(await ctx.request(url, { media: true }));
     if (quality === 'lossless' && probed.kind === 'unchecked') {
       throw new SourceError('The source file is not header-verified FLAC');

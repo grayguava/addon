@@ -61,6 +61,31 @@ function mockFetcher({ media = flacBytes(), mediaStatus = 200, catalogueLength =
           extmetadata: { Artist: { value: '<a href="#">Wiki Artist</a>' } } }] }] } });
     }
     if (u.includes('upload.wikimedia.org')) return new Response(media, { status: 200 });
+    if (u.includes('qobuz-dll.foreyou.workers.dev/api/get-music'))
+      return Response.json({ success: true, data: { tracks: { items: [{ id: 777, title: 'Qb Song', performer: { name: 'Qb Artist' }, album: { title: 'Qb Album', image: { large: 'https://img/qb.jpg' } }, duration: 200, maximum_bit_depth: 24 }] } } });
+    if (u.includes('qobuz-dll.foreyou.workers.dev/api/download-music'))
+      return Response.json({ success: true, data: { url: 'https://cdn.qobuz.example/qb.flac' } });
+    if (u.includes('dzr.tabs-vs-spaces.wtf/search'))
+      return Response.json({ tracks: [{ id: 'dz1', title: 'Dz Song', artist: 'Dz Artist', album: 'Dz Album', duration: 200, artworkURL: 'https://img/dz.jpg' }] });
+    if (u.includes('dzr.tabs-vs-spaces.wtf/stream/'))
+      return Response.json({ url: 'https://cdn.deezer.example/dz.flac', format: 'flac' });
+    if (u.includes('eljohnzc-addon.de.deplexo.com')) {
+      if (u.includes('/stream/')) return Response.json({ url: 'https://cdn.eljohnzc.example/el.flac', format: 'flac' });
+      return Response.json({ tracks: [{ id: 'el1', title: 'El Song', artist: { name: 'El Artist' }, album: { name: 'El Album' }, duration: 200, artworkURL: 'https://img/el.jpg' }] });
+    }
+    if (u.includes('instable.arcod.xyz/api/search'))
+      return Response.json({ data: { tracks: { items: [{ id: 555, title: 'In Song', performer: { name: 'In Artist' }, album: { title: 'In Album', image: { large: 'https://img/in.jpg' } }, duration: 200, maximum_bit_depth: 16 }] } } });
+    if (u.includes('instable.arcod.xyz/api/player/stream/'))
+      return Response.json({ url: 'https://cdn.instable.example/in.flac', mimeType: 'audio/flac' });
+    if (u.includes('lastbabe.velixir.run/challenge'))
+      return Response.json({ challenge: 'abc123', difficulty: 1 });
+    if (u.includes('lastbabe.velixir.run/mint'))
+      return Response.json({ manifestUrl: 'https://lastbabe.velixir.run/e/tok123/manifest.json', expiresAt: Math.floor(Date.now() / 1000) + 3600 });
+    if (u.includes('lastbabe.velixir.run/e/tok123/search'))
+      return Response.json({ tracks: [{ trackId: 'lb1', title: 'Lb Song', artist: 'Lb Artist', album: 'Lb Album', duration: 200, artworkURL: 'https://img/lb.jpg' }] });
+    if (u.includes('lastbabe.velixir.run/e/tok123/stream/'))
+      return Response.json({ url: 'https://cdn.lastbabe.example/lb.flac', format: 'flac' });
+    if (u.includes('cdn.') && u.includes('.example/')) return new Response(media, { status: 200 });
     if (u.includes('tracks.monochrome.st/track/') || u.includes('archive.org/download/')) {
       if (mediaStatus === 429) return new Response('slow down', { status: 429, headers: { 'Retry-After': '30' } });
       return new Response(media, { status: mediaStatus });
@@ -347,7 +372,7 @@ test('combined single link: manifest, aggregated search, stream resolves by id s
   const legacyMan = await (await fetchFn(new Request('https://w.test/api/v1/token/legacy-tok/manifest.json'), { TOKENS_KV: legacyKv })).json();
   assert.equal(legacyMan.name, "Legacy's private addon");
   const search = await (await call(fetchFn, '/api/v1/token/tok-valid-123/search?q=song')).json();
-  assert.equal(search.tracks.length, 4); // archive + monochrome + netease + wikimedia fixtures; musopen has no "song"
+  assert.equal(search.tracks.length, 9); // all fixtures except musopen (no "song" match)
   const arcId = opaqueId(['archive', 'item1', '01 Song.flac']);
   const stream = await call(fetchFn, `/api/v1/token/tok-valid-123/stream/${arcId}`);
   assert.equal(stream.status, 200);
@@ -499,6 +524,24 @@ test('wikimedia search + stream, cirrus-busy falls back to prefixsearch', async 
   const busyFetch = createWorker({ fetcher: mockFetcher({ commonsBusy: true }) });
   const busySearch = await (await call(busyFetch, '/api/v1/token/tok-valid-123/wikimedia/search?q=folk')).json();
   assert.equal(busySearch.tracks.length, 1);
+});
+
+test('qobuzdl, deezer, eljohnzc, instable, lastbabe round-trips', async () => {
+  const cases = [
+    ['qobuzdl', 'https://cdn.qobuz.example/qb.flac'],
+    ['deezer', 'https://cdn.deezer.example/dz.flac'],
+    ['eljohnzc', 'https://cdn.eljohnzc.example/el.flac'],
+    ['instable', 'https://cdn.instable.example/in.flac'],
+    ['lastbabe', 'https://cdn.lastbabe.example/lb.flac'],
+  ];
+  for (const [src, expectedUrl] of cases) {
+    const fetchFn = createWorker({ fetcher: mockFetcher() });
+    const search = await (await call(fetchFn, `/api/v1/token/tok-valid-123/${src}/search?q=kind`)).json();
+    assert.equal(search.tracks.length, 1, src);
+    const stream = await (await call(fetchFn, `/api/v1/token/tok-valid-123/${src}/stream/${search.tracks[0].id}`)).json();
+    assert.equal(stream.url, expectedUrl, src);
+    assert.equal(stream.codec, 'flac', src);
+  }
 });
 
 test('responses carry JSON content type and no-store', async () => {

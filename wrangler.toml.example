@@ -9,6 +9,12 @@ compatibility_date = "2025-06-01"
 [vars]
 # "true" -> search/stream answer 503 with Retry-After (manifests still respond)
 PAUSED = "false"
+# Public resolver instances for the gray sources; override when one dies.
+QOBUZDL_BASE_URL = "https://qobuz-dll.foreyou.workers.dev"
+DEEZER_BASE_URL = "https://dzr.tabs-vs-spaces.wtf"
+ELJOHNZC_BASE_URL = "https://eljohnzc-addon.de.deplexo.com/4433c7caff7fd070309e"
+INSTABLE_BASE_URL = "https://instable.arcod.xyz"
+LASTBABE_BASE_URL = "https://lastbabe.velixir.run"
 
 # Invite tokens minted from the admin UI. The namespace id is NOT a secret;
 # replace this placeholder after `wrangler kv namespace create TOKENS_KV`.
