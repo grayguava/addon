@@ -10,7 +10,13 @@ upstream media URL plus measured metadata. Playback goes provider to
 device directly.
 
 Protocol reference: https://bitchord.kushagrasingh.in/docs
-Compliance mapping: [protocol.md](./protocol.md)
+
+## Documentation
+
+- [Sources](sources.md): every registry source, mechanism, and live status
+- [Protocol compliance](protocol.md): BitChord mapping and deliberate gaps
+- [Deployment](deployment.md): deploy flow, secrets, operations
+- [Development](development.md): layout, local dev, tests, probe
 
 ## Routes
 
@@ -26,23 +32,12 @@ All API routes live under /api/v1. There are no legacy aliases.
 | `GET /` | admin login page, token manager (password-gated) |
 | `GET /api/v1/health` | public health JSON |
 
-Sources: archive (Internet Archive FLAC), musopen (curated classical
-collection on the Archive), monochrome (Monochrome Track Streamer),
-netease (NetEase catalogue via public Meting resolution; availability
-and original resolution vary by recording, header check still applies),
-wikimedia (Wikimedia Commons lossless audio files), qobuzdl (Qobuz
-catalogue via the public Qobuz-DL resolver), deezer and eljohnzc (remote
-add-ons), instable (Instable resolver), lastbabe (LastBabe resolver,
-session URL minted per isolate), kuwo and kugou (official Chinese
-catalogue search with public resolvers), joox (JOOX via the public
-GDStudio API), and echo (a nested Echo Music lossless extension
-instance, only active when ECHO_BASE_URL is set). The gray resolver sources depend on
-public instances that can go offline without notice; base URLs are
-overridable via wrangler vars, and combined search skips sources that
-keep failing.
-Note: as of writing, Monochrome's track endpoint requires a session
-(SESSION_REQUIRED), so monochrome stream resolution surfaces upstream
-502s while search still works. Availability depends on the upstream.
+Fourteen sources are registered (archive, musopen, monochrome, netease,
+wikimedia, qobuzdl, deezer, eljohnzc, instable, lastbabe, kuwo, kugou,
+joox, and echo when configured). Mechanisms, env overrides, and live
+status for each: [sources.md](./sources.md). The gray resolver sources
+depend on public instances that can go offline without notice; combined
+search skips sources that keep failing.
 
 Stream verification: native FLAC (optional ID3v2 prefix) is parsed from
 STREAMINFO: sub-16-bit or voice-rate sample rates are rejected (502).
@@ -89,7 +84,7 @@ Fail closed.
 [![GNU GPLv3 Image](https://www.gnu.org/graphics/gplv3-127x51.png)](https://www.gnu.org/licenses/gpl-3.0.en.html)
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3. 
-See [LICENSE](LICENSE) for the full text and [NOTICE](NOTICE) for third-party attribution.
+See [LICENSE](../LICENSE) for the full text and [NOTICE](../NOTICE) for third-party attribution.
 
 Adapter shapes adapted from OpenTune's lossless-addon service (GPL-3.0).
 Internet Archive / Musopen recordings carry each item's own license (public domain / CC per item). Monochrome is a third-party public interface; availability and terms can change. This service is not official or affiliated with any upstream.

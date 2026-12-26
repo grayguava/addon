@@ -20,6 +20,7 @@ npm test                  # offline test suite
 ## Documentation
 
 - [Overview, routes, auth](docs/README.md)
+- [Sources](docs/sources.md)
 - [BitChord protocol compliance](docs/protocol.md)
 - [Deployment](docs/deployment.md)
 - [Development](docs/development.md)
