@@ -48,16 +48,16 @@ token permanently.
 
 ## Operations
 
-- **Pause:** set `PAUSED = "true"` in `wrangler.toml` and redeploy.
-  Search/stream answer 503 with `Retry-After: 21600`; manifests still
-  respond.
-- **Revoke a person:** revoke in the admin UI (Manage tab). Every token
-  listed there is deletable.
-- **Custom domain:** attach it to the Pages project in the dashboard
+- To pause the add-on, set `PAUSED = "true"` in `wrangler.toml` and
+  redeploy. Search/stream answer 503 with `Retry-After: 21600`;
+  manifests still respond.
+- To revoke a person, revoke their token in the admin UI (Manage tab).
+  Every token listed there is deletable.
+- For a custom domain, attach it to the Pages project in the dashboard
   (Workers & Pages → project → Custom domains). Share links then use
   that origin; no code or config change needed.
-- **Old standalone Worker:** if you deployed one earlier, delete it in
-  the dashboard once Pages is live, so links do not split across two
+- If you deployed the old standalone Worker earlier, delete it in the
+  dashboard once Pages is live, so links do not split across two
   deployments.
 
 ## Local files that must never be committed

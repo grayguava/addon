@@ -20,8 +20,9 @@ docs/           this documentation
 handler (`functions/index.mjs`) and passes everything else to the static
 files. The handler chain is pause switch → rate limiter → token auth →
 admin API → add-on handler. Sources sit behind one plugin contract in
-`functions/sources/` (`search(q, ctx)` and `resolveTarget(id)` behind
-the registry in `sources/index.mjs`): to add a source, write one module
+`functions/sources/` (`search(q, quality, env)` and
+`resolveTarget(id, env)` behind the registry in `sources/index.mjs`, with
+shared plumbing passed as `ctx` at construction): to add a source, write one module
 and add one registry line; to remove one, delete both. Add device
 attestation inside `withTokenAuth` later without touching sources.
 

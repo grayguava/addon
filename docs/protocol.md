@@ -17,8 +17,8 @@ There are no legacy aliases. Breaking changes would ship as `/api/v2`.
 
 | Field | Value | Notes |
 | --- | --- | --- |
-| `id` | `com.grayguava.losslessaddon` (combined), `... .archive` / `.musopen` / `.monochrome` | Stable and unique, as required. |
-| `name` | "Invite-based lossless server" (combined), "<Source> (invite)" | Human-readable source name. |
+| `id` | `com.grayguava.losslessaddon` (combined), `com.grayguava.losslessaddon.<source>` per source | Stable and unique, as required. The id never varies per token. |
+| `name` | "<Username>'s private addon" (combined, from the token's username; default "Invite-based lossless server" when unset), "<Source> (invite)" per source | Human-readable source name. Only the combined name is personalized. |
 | `version` | `"1.0.0"` | Schema version. |
 | `resources` | `["search", "stream"]` | Search included; stream resolves by opaque id. |
 | `settings` | one `quality` select, `type: "select"`, default `"lossless"`, three options: Verified FLAC (`lossless`, first/default), Any FLAC (`flac`), Hi-Res FLAC (`hires`) | The picker needs at least two options; one option hides it. Clients send the picked value (or the first) as `quality=`; unknown values get 400. Legacy `best` from pre-picker clients is accepted as `flac`. |
@@ -35,7 +35,7 @@ attestation lands.
 
 ## Search
 
-`GET /api/v1/token/<token>/search?q=...&quality=best` aggregates all
+`GET /api/v1/token/<token>/search?q=...&quality=lossless` aggregates all
 sources; per-source routes exist under `/<source>/search`.
 
 - Response: `{"tracks": [...]}`. Rows carry `id` (opaque, required),
@@ -47,14 +47,14 @@ sources; per-source routes exist under `/<source>/search`.
   other values → 400. `hires` filters search to catalogue-known 24-bit
   formats where the source exposes bit depth (Archive, Musopen);
   Monochrome passes search and is gated at stream time.
-- Ordering: results are returned in source order (archive, musopen,
-  monochrome) and are not re-ranked, per the guide's note that clients
-  keep server order while evaluating matches. Combined responses cap
-  at 60 rows.
+- Ordering: results are returned grouped in registry order (see
+  `functions/sources/index.mjs`) and are not re-ranked, per the guide's
+  note that clients keep server order while evaluating matches.
+  Combined responses cap at 60 rows.
 
 ## Stream
 
-`GET /api/v1/token/<token>/stream/<opaque-id>?quality=best`, and the
+`GET /api/v1/token/<token>/stream/<opaque-id>?quality=lossless`, and the
 per-source equivalent. The opaque id encodes the source, so the
 combined route resolves any source transparently.
 

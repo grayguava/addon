@@ -49,8 +49,8 @@ code change.
 ## Commercial catalogues via public resolvers (gray)
 
 These resolve commercial catalogues through unofficial public
-instances. They need no credentials from you, can stop working without
-notice, and terms of service are the operator's problem to weigh. The
+instances. They need no credentials from you and can stop working
+without notice. Weigh their terms before enabling them. The
 header probe is what keeps lossy renditions out regardless.
 
 ### netease
@@ -77,7 +77,7 @@ header probe is what keeps lossy renditions out regardless.
 - Manifest: `com.grayguava.losslessaddon.kugou`, "Kugou (invite)"
 - Search: mobile Kugou search API; the sqhash (actual FLAC resource
   hash) is preserved in the opaque id.
-- Resolve: races seven attempts (kxwa at two qualities, HaitangW x2
+- Resolve: races nine attempts (kxwa at two qualities, HaitangW x2
   bases x2 levels, coco, chksz, baka Meting redirect), first with the
   catalog hash, then sqhash. HTTP CDN URLs are upgraded to HTTPS only
   on Kugou-owned hosts.
