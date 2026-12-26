@@ -10,8 +10,8 @@ file and returns the upstream URL with measured metadata.
 ## Quick start
 
 ```sh
-git clone https://github.com/grayguava/lossless-addon.git
-cd lossless-addon
+git clone https://github.com/grayguava/addon.git
+cd addon
 node scripts/deploy.mjs   # interactive deploy to your own Cloudflare account
 npm run dev               # local dev on http://127.0.0.1:8787
 npm test                  # offline test suite
